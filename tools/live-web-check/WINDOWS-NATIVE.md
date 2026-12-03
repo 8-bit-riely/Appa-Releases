@@ -2,7 +2,7 @@
 
 This check opens the two homepages in the stock Windows x64 Appa Alpha 1 browser. Each site gets a fresh temporary session. The check uses Windows UI Automation to read the page that Appa displays.
 
-1. Extract the [Windows Alpha 1 ZIP](https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa.Alpha.1.zip). Keep the `runtime` folder beside `Appa.exe`.
+1. Extract the [Windows Alpha 1 ZIP](https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa-Windows-x64-0.5.0.6.zip). Keep the `runtime` folder beside `Appa.exe`.
 2. Download [Test-AppaWindowsLiveWeb.ps1](Test-AppaWindowsLiveWeb.ps1) using GitHub's **Download raw file** button.
 3. Open Windows PowerShell in the folder where you saved the script. Run the command below and select the extracted `Appa.exe` if the file picker opens. Leave the desktop unlocked and let Appa keep focus while it checks both sites.
 
