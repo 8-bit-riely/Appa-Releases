@@ -30,7 +30,7 @@ def main():
     run(aapt,"compile","--dir",ROOT/"res","-o",dest/"resources.zip")
     raw=dest/"unaligned.apk"
     linked=dest/"linked.apk"
-    run(aapt,"link","-o",linked,"--manifest",ROOT/"AndroidManifest.xml","-I",platform,"-A",ROOT/"assets","--min-sdk-version","28","--target-sdk-version","36","--version-name","0.5.0-alpha.1+explore.1","--version-code","50002",dest/"resources.zip")
+    run(aapt,"link","-o",linked,"--manifest",ROOT/"AndroidManifest.xml","-I",platform,"-A",ROOT/"assets","--min-sdk-version","28","--target-sdk-version","36",dest/"resources.zip")
     with zipfile.ZipFile(raw,"x") as z, zipfile.ZipFile(linked) as source:
         for orig in source.infolist():
             item=zipfile.ZipInfo(orig.filename,(2026,12,3,0,0,0))

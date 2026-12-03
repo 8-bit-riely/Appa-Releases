@@ -52,7 +52,16 @@ final class SafeWeb {
     void attach(LinearLayout main){
         visible=true;bar=a.column();bar.setBackgroundColor(AppaActivity.PANEL);a.horizontal(bar,6);
         LinearLayout line=a.row();address=a.field("Appa · search or HTTPS address",active==null?"":active.draft,3600);address.setImeOptions(EditorInfo.IME_ACTION_GO);address.setSelectAllOnFocus(true);
-        address.setOnEditorActionListener((v,id,e)->{if(id==EditorInfo.IME_ACTION_GO||id==EditorInfo.IME_ACTION_SEARCH){submit();return true;}return false;});
+        address.setOnEditorActionListener((v,id,event)->{
+            if(event!=null){
+                int key=event.getKeyCode();
+                if(key!=KeyEvent.KEYCODE_ENTER&&key!=KeyEvent.KEYCODE_NUMPAD_ENTER)return false;
+                if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)submit();
+                return true;
+            }
+            if(id!=EditorInfo.IME_ACTION_GO&&id!=EditorInfo.IME_ACTION_SEARCH)return false;
+            submit();return true;
+        });
         a.flex(line,address);line.addView(a.button("Go",this::submit));Button tools=a.button("⋮",()->tools());tools.setContentDescription("Page actions and tabs");line.addView(tools);bar.addView(line);
         origin=a.text("",12,AppaActivity.AQUA);origin.setSingleLine();origin.setEllipsize(android.text.TextUtils.TruncateAt.START);origin.setTextDirection(View.TEXT_DIRECTION_LTR);bar.addView(origin);main.addView(bar);
         notice=a.text("",15,AppaActivity.MUTED);a.pad(notice,8);main.addView(notice);viewport=new FrameLayout(a);main.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));

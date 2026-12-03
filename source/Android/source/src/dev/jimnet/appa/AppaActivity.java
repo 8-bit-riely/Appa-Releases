@@ -30,7 +30,7 @@ public final class AppaActivity extends Activity {
     SharedPreferences pref; JSONArray library; SafeWeb live; String pendingExport=null;
 
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);WebView.setWebContentsDebuggingEnabled(false);
+        super.onCreate(b);
         root=column();root.setBackgroundColor(BG);setContentView(root);
         root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});
         pref=getSharedPreferences("workspace",MODE_PRIVATE);include=pref.getString("include","");exclude=pref.getString("exclude","");
@@ -60,7 +60,10 @@ public final class AppaActivity extends Activity {
     void draw(){
         root.removeAllViews();
         main=column();root.addView(main,new LinearLayout.LayoutParams(-1,0,1));
-        if(screen.equals("Explore"))drawExplore();else if(screen.equals("Saved"))drawSaved();else if(protection!=null){if(live==null)live=new SafeWeb(this,protection);live.attach(main);}else main.addView(text("Preparing web protection…",16,MUTED));
+        if(screen.equals("Explore"))drawExplore();else if(screen.equals("Saved"))drawSaved();
+        else if(protection==null)main.addView(text("Preparing web protection…",16,MUTED));
+        else if(prepareWeb())live.attach(main);
+        else main.addView(text("Live Web needs an enabled Android System WebView provider. Enable or update the provider in Android Settings, then open Web again.",16,MUTED));
         nav=row();nav.setBackgroundColor(PANEL);
         for(String label:new String[]{"Explore","Web","Saved"}){Button b=button(label,()->open(label));b.setTextColor(screen.equals(label)?AQUA:MUTED);b.setSelected(screen.equals(label));flex(nav,b);}
         Button more=button("⋯",this::about);more.setContentDescription("Protection and app details");nav.addView(more);root.addView(nav);
@@ -102,7 +105,14 @@ public final class AppaActivity extends Activity {
           String excerpt=answers.get(r.url);item.addView(text(r.host+(excerpt!=null?" · "+(r.page>0?"Article excerpt":"Publisher abstract"):" · Search result"),12,AQUA));item.addView(text(excerpt!=null?excerpt:r.snippet,15,INK));
           LinearLayout actions=row();actions.addView(button("Open",()->browse(r.url)));actions.addView(button(excerpt!=null?"Save excerpt":"Bookmark",()->save(r.title,r.url,excerpt==null?"":excerpt)));item.addView(actions);results.addView(item);gap(results,8);}
     }
-    void browse(String url){if(protection==null){toast("Protection is still starting.");return;}open("Web");live.go(url);}
+    boolean prepareWeb(){
+        if(live!=null)return true;
+        if(protection==null||WebView.getCurrentWebViewPackage()==null)return false;
+        WebView.setWebContentsDebuggingEnabled(false);
+        live=new SafeWeb(this,protection);
+        return true;
+    }
+    void browse(String url){if(protection==null){toast("Protection is still starting.");return;}open("Web");if(live!=null)live.go(url);}
     void save(String name,String url,String passage){
         if(url==null||!url.startsWith("https://")||url.length()>3000){toast("This address cannot be saved.");return;}
         try{for(int i=0;i<library.length();i++){JSONObject r=library.getJSONObject(i);if(r.optString("url").equals(url)&&r.optString("passage").equals(passage)){toast("Already in Saved.");return;}}
@@ -127,7 +137,8 @@ public final class AppaActivity extends Activity {
     void about(){android.content.pm.PackageInfo engine=WebView.getCurrentWebViewPackage();String details="Appa Alpha 1 · Android\nRiely Dionne and the JIMNET team\n\nWeb engine: "+(engine==null?"Unavailable":engine.packageName+" "+engine.versionName)+"\n\n"+(protection==null?"Preparing local rules.":protection.status())+"\n\nExplore sends only submitted searches to your selected catalogue. Choices, saved passages and notes stay in the app. No model or analytics service. Live pages can set first-party cookies. Web protections and engine updates depend partly on your Android WebView provider. Website downloads and site permission grants are unavailable in this build.";
         new AlertDialog.Builder(this).setTitle("Protection and app details").setMessage(details).setPositiveButton("Done",null).setNeutralButton("Clear browsing data",(d,w)->confirmClear()).show();}
     void confirmClear(){new AlertDialog.Builder(this).setTitle("Clear web data and close tabs?").setMessage("Clears website cookies, cache and site storage. Saved passages and source choices stay.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{
-        if(live==null&&protection!=null)live=new SafeWeb(this,protection);if(live!=null){live.clear();live=null;}open("Explore");toast("Browsing data cleared.");}).show();}
+        if(!prepareWeb()){toast("Browsing data could not be cleared. Check web protection and the Android WebView provider.");return;}
+        live.clear();live=null;open("Explore");toast("Browsing data cleared.");}).show();}
     @Override public void onBackPressed(){if(screen.equals("Web")&&live!=null&&live.back())return;if(!screen.equals("Explore")){open("Explore");return;}super.onBackPressed();}
     @Override public void onPause(){if(live!=null)live.pause();super.onPause();}@Override public void onResume(){super.onResume();if(live!=null&&screen.equals("Web"))live.resume();}
     @Override public void onDestroy(){stop();jobs.shutdownNow();if(live!=null)live.destroy();super.onDestroy();}
