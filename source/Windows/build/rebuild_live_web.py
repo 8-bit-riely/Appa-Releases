@@ -1,0 +1,229 @@
+"""Build the Windows Alpha 1 Live Web repair from the original ZIP and reviewed source."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import shutil
+import stat
+import struct
+import sys
+import subprocess
+import tempfile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+PROJECT = Path(__file__).resolve().parents[1]
+INPUTS_SHA256 = "4cef6239e30c301d6de0bde3f3eaa26566afa1240de9826320c6974c3bea16df"
+VERSION = "0.5.0-alpha.1+chromium.2"
+FILE_VERSION = "0.5.0.4"
+ARCHIVE_NAME = "Appa-Alpha-1-Live-Web-Repair-Windows-x64.zip"
+
+
+def check(valid, message):
+    if not valid:
+        raise ValueError(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def rows_bytes(rows):
+    return (json.dumps(sorted(rows, key=lambda row: row["path"]), indent=2) + "\n").encode("ascii")
+
+
+def locked_text(path, expected):
+    # Windows Git checkouts may expand LF to CRLF. Only bytes that canonicalize
+    # to the pinned file enter the staged runtime or native compiler inputs.
+    data = path.read_bytes().replace(b"\r\n", b"\n")
+    check(digest(data) == expected, "Changed reviewed source input: " + str(path))
+    return data
+
+
+def read_inputs():
+    manifest = locked_text(PROJECT / "build/live-web-inputs.json", INPUTS_SHA256)
+    pins = json.loads(manifest)
+    layouts = [p for p in (PROJECT / "service", PROJECT / "runtime/app") if p.is_dir()]
+    check(len(layouts) == 1, "Provide the Appa-Source service or repository runtime/app source layout")
+    replacements = {}
+    for name, expected in pins["replacements"].items():
+        replacements["app/" + name] = locked_text(layouts[0] / name, expected)
+    return pins, replacements
+
+
+def stage_compiler(work, pins):
+    compiler = work / "compiler"
+    for name, expected in pins["compiler_inputs"].items():
+        data = locked_text(PROJECT / name, expected)
+        if name == "launcher/launcher.rc":
+            for old, new, count in ((b"0,5,0,3", b"0,5,0,4", 2),
+                                     (b"0.5.0.3", FILE_VERSION.encode(), 1),
+                                     (b"0.5.0-alpha.1+chromium.1", VERSION.encode(), 1)):
+                check(data.count(old) == count, "Unexpected baseline Windows version resource")
+                data = data.replace(old, new)
+        target = compiler / name
+        target.parent.mkdir(exist_ok=True, parents=True)
+        target.write_bytes(data)
+    return compiler
+
+
+def stage_runtime(windows, app, pins, replacements):
+    original_rows = []
+    replaced = set()
+    files = set()
+    with windows.open("rb") as stream:
+        check(hashlib.file_digest(stream, "sha256").hexdigest() == pins["input_archive_sha256"],
+              "Select the original, unmodified Alpha 1 Windows ZIP")
+        stream.seek(0)
+        with ZipFile(stream) as archive:
+            for entry in archive.infolist():
+                name = entry.filename
+                check(name not in files and not entry.is_dir(), "Unexpected or duplicate release member")
+                files.add(name)
+                if name in ("Appa/Appa.exe", "Appa/START-HERE.txt"):
+                    continue
+                check(name.startswith("Appa/runtime/"), "Unexpected release member: " + name)
+                rel = name[len("Appa/runtime/"):]
+                parts = PurePosixPath(rel)
+                check(parts.as_posix() == rel and not parts.is_absolute() and ".." not in parts.parts
+                      and "\\" not in rel and ":" not in rel, "Invalid member pathname")
+                target = app / "runtime" / rel
+                target.parent.mkdir(exist_ok=True, parents=True)
+                original = hashlib.sha256()
+                with archive.open(entry) as source, target.open("xb") as output:
+                    while chunk := source.read(1024 * 1024):
+                        original.update(chunk)
+                        output.write(chunk)
+                original_rows.append(dict(path=rel, size=target.stat().st_size, sha256=original.hexdigest()))
+                if rel in replacements:
+                    check(original.hexdigest() != digest(replacements[rel]), "Unchanged replacement: " + rel)
+                    target.write_bytes(replacements[rel])
+                    replaced.add(rel)
+            check(digest(archive.read("Appa/Appa.exe")) == pins["baseline_launcher_sha256"],
+                  "Unexpected original launcher")
+            guide = archive.read("Appa/START-HERE.txt")
+    check(len(original_rows) == 343 and digest(rows_bytes(original_rows)) == pins["base_inventory_sha256"],
+          "The original runtime does not match the handoff's complete inventory")
+    check(replaced == replacements.keys(), "The archive is missing a reviewed replacement")
+    guide = guide.replace(b"0.5.0-alpha.1+chromium.1", VERSION.encode()).replace(b"0.5.0.3", FILE_VERSION.encode())
+    guide += (b"\r\nLive Web repair: the desktop browser can recover from a temporary system DNS failure "
+              b"using Appa's protective resolver. The restored route validates public addresses and "
+              b"pins the chosen peer for each connection.\r\n")
+    (app / "START-HERE.txt").write_bytes(guide)
+
+
+def runtime_inventory(runtime):
+    rows = []
+    for path in sorted(runtime.rglob("*")):
+        info = path.lstat()
+        check(not path.is_symlink() and not (getattr(info, "st_file_attributes", 0) & 0x400),
+              "Unexpected link in staged runtime")
+        if path.is_dir():
+            continue
+        check(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "Unexpected staged runtime file type")
+        rows.append(dict(path=path.relative_to(runtime).as_posix(), size=info.st_size, sha256=file_digest(path)))
+    return rows
+
+
+def prepare_header(work, rows, inventory_hash):
+    generated = work / "generated"
+    generated.mkdir()
+    lines = ["#pragma once",
+             "struct RuntimeFile { const wchar_t* name; unsigned long long size; const char* sha256; };",
+             f'inline constexpr wchar_t kRuntimeId[] = L"{inventory_hash}";',
+             "inline constexpr RuntimeFile kRuntimeFiles[] = {"]
+    for row in sorted(rows, key=lambda r: r["path"]):
+        lines.append('    {L"%s", %dULL, "%s"},' % (row["path"], row["size"], row["sha256"]))
+    (generated / "runtime_manifest.h").write_bytes(("\n".join(lines + ["};", ""])).encode("ascii"))
+    return generated
+
+
+def compile_launcher(compiler, generated, app, runtime_hash):
+    interpreter = Path(os.environ["SystemRoot"]) / "System32/cmd.exe"
+    env = dict(os.environ, APPA_GENERATED=str(generated), APPA_CANDIDATE=str(app))
+    subprocess.run(r'cmd.exe /d /v:off /c .\compile.cmd "%APPA_GENERATED%" "%APPA_CANDIDATE%"',
+                   executable=str(interpreter), cwd=compiler / "build", env=env, check=True)
+    data = (app / "Appa.exe").read_bytes()
+    check(data[:2] == b"MZ" and len(data) >= 64, "The compiler did not produce a Windows executable")
+    offset = struct.unpack_from("<I", data, 60)[0]
+    check(data[offset:offset+6] == b"PE\0\0\x64\x86", "Launcher is not Windows x64")
+    for label in (runtime_hash, VERSION, FILE_VERSION):
+        check(label.encode("utf-16-le") in data, "The launcher does not contain the reviewed runtime and version")
+    return digest(data)
+
+
+def create_archive(out, app, rows, launcher_hash):
+    expected = {"Appa/runtime/" + row["path"]: row["sha256"] for row in rows}
+    expected.update({"Appa/Appa.exe": launcher_hash, "Appa/START-HERE.txt": file_digest(app / "START-HERE.txt")})
+    staged = {path.relative_to(out).as_posix() for path in app.rglob("*") if path.is_file()}
+    check(staged == expected.keys(), "Unexpected files in the built application")
+    archive_path = out / ARCHIVE_NAME
+    with ZipFile(archive_path, "x", compression=ZIP_DEFLATED) as archive:
+        for name in sorted(expected):
+            path = out / name
+            info = ZipInfo(name, (2026, 12, 3, 0, 0, 0))
+            info.compress_type = ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            with path.open("rb") as source, archive.open(info, "w") as target:
+                shutil.copyfileobj(source, target, 1024 * 1024)
+    with ZipFile(archive_path) as archive:
+        check(archive.namelist() == sorted(expected), "Packaged ZIP file list mismatch")
+        for name, wanted in expected.items():
+            with archive.open(name) as stream:
+                check(hashlib.file_digest(stream, "sha256").hexdigest() == wanted,
+                      "Packaged ZIP bytes differ from the staged release: " + name)
+    return file_digest(archive_path)
+
+
+def run(windows, target):
+    pins, replacements = read_inputs()
+    if target is not None:
+        check(os.name == "nt", "The native release build requires Windows x64 and Visual Studio C++")
+        check(not target.exists(), "Choose a fresh output directory")
+        target.parent.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(prefix="appa-repair-", dir=target.parent if target else None) as temp:
+        work = Path(temp)
+        out = work / "release"
+        app = out / "Appa"
+        compiler = stage_compiler(work, pins)
+        stage_runtime(windows, app, pins, replacements)
+        rows = runtime_inventory(app / "runtime")
+        inventory = rows_bytes(rows)
+        runtime_hash = digest(inventory)
+        check(runtime_hash == pins["runtime_sha256"], "Staged runtime does not match the reviewed repair inventory")
+        generated = prepare_header(work, rows, runtime_hash)
+        if target is None:
+            print(f"Verified {len(rows)} runtime files and launcher compiler inputs. Runtime SHA-256 {runtime_hash}")
+            return
+        launcher_hash = compile_launcher(compiler, generated, app, runtime_hash)
+        archive_hash = create_archive(out, app, rows, launcher_hash)
+        (out / "runtime-inventory.json").write_bytes(inventory)
+        receipt = dict(build=VERSION, file_version=FILE_VERSION, chromium="158.0.8127.108",
+                       files=len(rows), runtime_sha256=runtime_hash, launcher_sha256=launcher_hash,
+                       archive_sha256=archive_hash, input_archive_sha256=pins["input_archive_sha256"],
+                       source_commit=pins["source_commit"], publisher_signature="unsigned")
+        (out / "build.json").write_bytes((json.dumps(receipt, indent=2) + "\n").encode("ascii"))
+        (out / "SHA256SUMS.txt").write_bytes(f"{archive_hash}  {ARCHIVE_NAME}\n".encode("ascii"))
+        out.rename(target)
+    print(target / ARCHIVE_NAME)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("windows", type=Path, help="Original unsigned Alpha 1 Windows ZIP")
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--check", action="store_true", help="Verify the entire staged runtime without compiling")
+    action.add_argument("--out", type=Path, help="New directory for the Windows executable, ZIP and receipt")
+    args = parser.parse_args()
+    if sys.version_info < (3, 12):
+        parser.error("Python 3.12 or newer is required")
+    try:
+        run(args.windows.resolve(strict=True), args.out.resolve() if args.out else None)
+    except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:
+        parser.exit(1, "Appa Windows repair: " + str(error) + "\n")

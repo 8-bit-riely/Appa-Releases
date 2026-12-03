@@ -1,0 +1,25 @@
+{
+  "source_commit": "63207f60a97338bdd37e67b37f3c3fa98da2055e",
+  "input_archive_sha256": "4675ebfef8665d4566f5920a6486fb3296bb5c071dc105871ffc337908a3dd93",
+  "base_inventory_sha256": "d26dd2cf98796589809196d26970ec662ce7fe16ff5bfe7c2abb511276bf1e23",
+  "baseline_launcher_sha256": "9bc2f2583dd602e435ff41f7952b5340799ee5526aa683324126438c74269da8",
+  "runtime_sha256": "207af687640d636e1e44e6de6aca6702a84a08162581d64b8bc569744b1328f9",
+  "replacements": {
+    "desktop_policy.py": "7f244f45b7717ba1aaa6d72e5f350c7c2f56a127b805b405cd82bf56f88ec88e",
+    "engine/appa/net_lists.py": "0a64d109c577806696ade8a8a2304edd9130ad6210c59d2a2a8cf0560b166a2a",
+    "engine/appa/network.py": "497c21071605a5e499e9b30dba93c78c89ea3f24f53ab829f983eb2df15c4798",
+    "engine/appa/public.py": "99b66bd32963ced5abfbc7b7c884cb0c08cb07975b111603836dcccfb35d97e5",
+    "engine/appa/threat_dns.py": "5246fa7bcbc2cbf415c74fd6d00f509e71b75f129205aeaa77907aa040e4c7a4",
+    "engine/browser_proxy.py": "ac0b383356236699f5316962d6ca3042bbb6ccd0aa2bfac18f789252fbb9a498",
+    "launcher_service.py": "05711221eb01dedfac0b8e86b972c0b62cc2ef12ddc106adef1e2bfef54da604"
+  },
+  "compiler_inputs": {
+    "build/compile.cmd": "7f32dfc15fbd8c1a06f67086a51f8d4de02122d1d7530ddc188c2e76dc0aaad2",
+    "launcher/launcher.cpp": "06ce395e26048c7172603ad4b81edf5f6d94317b0e7d0b947ede08520c74dec5",
+    "launcher/launcher.manifest": "c5e9f09eb1a14095f7f723805c9519a45c7772b0de303f0cee759af321df64bf",
+    "launcher/launcher.rc": "9fe56d4380b4738cc75ca4bcd55845f9ea0ab344201bc6805956bfa1e07aaba3",
+    "launcher/verified_runtime.cpp": "908e1fedf46c45c1accea4d3b919ddbe71a6f586b6f2f92d1f6f9c9f4aacea05",
+    "launcher/verified_runtime.h": "8533e693c2a85e042f22ba4402e3d2bd407663d935bfd9234cccb0534e22d4ca"
+  },
+  "base_review_commit": "8e646e5c4aa637bd857bca054fb3f6f6845a60a1"
+}
