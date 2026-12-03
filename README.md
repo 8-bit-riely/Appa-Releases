@@ -60,6 +60,8 @@ The combined ZIP includes `TEST RESULTS.md` and `Android/emulator-results.json`.
 
 On a test network that requires a system proxy, desktop Live Web showed “The site protection service could not be reached. Try again later.” when opening example.com and Wikipedia. The phishing snapshot was fresh. The protection service’s DNS-over-HTTPS request did not use the system proxy. This can block ordinary browsing on a network with that requirement.
 
+If Live Web cannot open any site, download the [Alpha 1 desktop connection check](https://github.com/8-bit-riely/Appa-Releases/raw/refs/heads/main/tools/Appa-Alpha-1-Live-Web-Check.zip). Extract it outside your Appa folder. On Windows, open `Check-Windows.cmd` and select the folder containing `Appa.exe`. On Linux, run `sh Check-Linux.sh /path/to/Appa`. The check uses a temporary profile and shows which step stopped. [Read the check and its source](tools/live-web-check/README.txt).
+
 Windows and Linux bundle Chromium and receive browser-engine updates through replacement builds. Both desktop packages are unsigned. Android uses a preview signing identity. Website downloads have limited support on Windows and are unavailable on Linux and Android in Alpha 1.
 
 [Report an issue with your platform, steps, and observed result][issues] · [Cite this release](CITATION.cff)
