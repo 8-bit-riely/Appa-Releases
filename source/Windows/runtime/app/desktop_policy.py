@@ -26,9 +26,27 @@ MESSAGES = {
     "unknown": "The site address could not be resolved.",
     "unclassified": "Site protection needs a public domain name to check this address.",
 }
+# Each result identifies a failure of the domain check, separate from site TLS.
+WINDOWS_DOMAIN_ERRORS = {
+    "resolver-win-cert-date": "Windows says the domain-check certificate is expired or not yet valid. Check the Windows date and time.",
+    "resolver-win-cert-name": "Windows says the domain-check certificate does not match the service name.",
+    "resolver-win-cert-authority": "Windows does not trust the issuer of the domain-check certificate.",
+    "resolver-win-cert-revocation": "Windows could not check whether the domain-check certificate was revoked.",
+    "resolver-win-cert-revoked": "Windows reports that the domain-check certificate was revoked.",
+    "resolver-win-cert-usage": "Windows says the domain-check certificate is not valid for a secure server.",
+    "resolver-win-cert-invalid": "Windows rejected the certificate for Appa’s online domain check.",
+    "resolver-win-client-cert": "The connection to the online domain check requested a client certificate.",
+    "resolver-win-channel": "Windows could not negotiate TLS with the online domain check (WinHTTP 12157).",
+    "resolver-win-tls": "Windows could not validate the secure connection to the online domain check (WinHTTP 12175).",
+    "resolver-win-timeout": "Windows timed out connecting to the online domain check (WinHTTP 12002).",
+    "resolver-win-dns": "Windows could not resolve the domain-check service name (WinHTTP 12007).",
+    "resolver-win-connect": "Windows could not connect to the online domain check (WinHTTP 12029).",
+}
+MESSAGES.update(WINDOWS_DOMAIN_ERRORS)
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z", re.ASCII)
 AGES = {"phish-host": 0, "ad": 180, "listed": 60, "ip-listed": 60, "unlisted": 180, "unknown": 10,
         "unclassified": 30, "unavailable": 3, "resolver-offline": 3, "resolver-tls": 3, "resolver-invalid": 3, "local-only": 0, "path-unavailable": 0}
+AGES.update(dict.fromkeys(WINDOWS_DOMAIN_ERRORS, 3))
 
 
 def parse_address(url, socket=False):

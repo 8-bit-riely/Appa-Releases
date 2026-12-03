@@ -422,7 +422,7 @@ window.addEventListener('appa-state', event => {
   document.body.classList.toggle('on-web', onWeb);
   renderTabs(state.tabs, switched);
   byId('protection').hidden = !block;
-  byId('blocked-title').textContent = block && ['unknown','unavailable','unclassified','resolver-offline','resolver-tls','resolver-invalid'].includes(block.verdict)
+  byId('blocked-title').textContent = block && (['unknown','unavailable','unclassified','resolver-offline','resolver-tls','resolver-invalid'].includes(block.verdict) || block.verdict.startsWith('resolver-win-'))
     ? 'Site could not be opened' : 'Site blocked';
   byId('blocked-host').textContent = block ? block.host : '';
   byId('blocked-reason').textContent = block ? block.reason : '';

@@ -1,6 +1,7 @@
 """Domain-only threat checks using Cloudflare's malware-only DNS over HTTPS resolver."""
 from collections import OrderedDict
 from concurrent.futures import Future, TimeoutError
+from contextvars import ContextVar
 import errno
 import http.client
 import socket
@@ -34,6 +35,8 @@ _mutex = threading.Lock()
 _cache = OrderedDict()
 _pending = {}
 _direct_retry_at = 0.0
+_windows_https_until = 0.0
+_lookup_deadline = ContextVar("appa_lookup_deadline", default=None)
 _desktop_proxy_enabled = False
 _process_proxy = None
 _process_bypass = ""
@@ -96,7 +99,7 @@ def _resolver_excluded(value, destination=PROVIDER):
     return False
 
 
-def _proxy_connection(context, destination=PROVIDER, timeout=PROXY_TIMEOUT):
+def _proxy_endpoint(destination):
     # Only the protective DNS provider and the two fixed feed origins use this route.
     # No proxy credentials or fallback to a weaker TLS configuration are used.
     if destination not in (PROVIDER, "data.phishtank.com", "cdn.phishtank.com"):
@@ -119,12 +122,18 @@ def _proxy_connection(context, destination=PROVIDER, timeout=PROXY_TIMEOUT):
             return None
         elif host.removesuffix(".").split(".")[-1].isdigit():
             ipaddress.IPv4Address(host.removesuffix("."))
-        connection = http.client.HTTPSConnection(host, route.port or 80,
-                                                timeout=timeout, context=context)
-        connection.set_tunnel(destination, 443, headers={"Host": destination + ":443"})
-        return connection
+        return host, route.port or 80
     except (OSError, ValueError):
         return None
+
+
+def _proxy_connection(context, destination=PROVIDER, timeout=PROXY_TIMEOUT):
+    endpoint = _proxy_endpoint(destination)
+    if endpoint is None:
+        return None
+    connection = http.client.HTTPSConnection(*endpoint, timeout=timeout, context=context)
+    connection.set_tunnel(destination, 443, headers={"Host": destination + ":443"})
+    return connection
 
 
 def desktop_feed_proxy(destination, context, timeout):
@@ -177,23 +186,70 @@ def _resolver_connection():
     return direct
 
 
-def _wire(name, qtype):
-    # No redirects, cookies, visit paths, or referrers enter this fixed-origin request.
+def _decode_dns_response(status, media, data):
+    if status in (429, 502, 503, 504):
+        raise ResolverOutage("Protective DNS provider is temporarily unavailable")
+    if status != 200 or media.partition(";")[0].strip().lower() != "application/dns-json":
+        raise ValueError("Invalid DNS response")
+    if len(data) > MAX_BODY:
+        raise ValueError("DNS response limit")
+    return json.loads(data)
+
+
+def _openssl_wire(name, qtype):
     conn = _resolver_connection()
     try:
         conn.request("GET", f"/dns-query?name={name}&type={qtype}",
                      headers={"Accept": "application/dns-json"})
         res = conn.getresponse()
-        if res.status in (429, 502, 503, 504):
-            raise ResolverOutage("Protective DNS provider is temporarily unavailable")
-        if res.status != 200 or res.getheader("Content-Type", "").partition(";")[0].strip().lower() != "application/dns-json":
-            raise ValueError("Invalid DNS response")
-        data = res.read(MAX_BODY + 1)
-        if len(data) > MAX_BODY:
-            raise ValueError("DNS response limit")
-        return json.loads(data)
+        data = res.read(MAX_BODY + 1) if res.status == 200 else b""
+        return _decode_dns_response(res.status, res.getheader("Content-Type", ""), data)
     finally:
         conn.close()
+
+
+def _windows_tls_available():
+    return os.name == "nt" and _desktop_proxy_enabled
+
+
+def _windows_wire(name, qtype):
+    global _windows_https_until
+    from . import win_resolver
+    deadline = _lookup_deadline.get()
+    timeout = min(6.0, deadline - time.monotonic()) if deadline is not None else 6.0
+    try:
+        try:
+            result = win_resolver.query(name, qtype, proxy=_proxy_endpoint(PROVIDER), timeout=timeout)
+        except win_resolver.WinResolverError:
+            raise
+        except OSError as exc:
+            # A backend startup/transport error cannot authorize local mode:
+            # this fallback was entered after the original TLS verification failed.
+            raise win_resolver.WinResolverError(getattr(exc, "winerror", None) or 0) from exc
+        data = _decode_dns_response(*result)
+    except Exception:
+        with _mutex:
+            _windows_https_until = 0.0
+        raise
+    # This preference only selects an authenticated HTTPS transport; DNS answers
+    # must still go through all domain, alias, address and TTL checks each time.
+    with _mutex:
+        _windows_https_until = time.monotonic() + DIRECT_RETRY
+    return data
+
+
+def _wire(name, qtype):
+    if _windows_tls_available():
+        with _mutex:
+            preferred = time.monotonic() < _windows_https_until
+        if preferred:
+            return _windows_wire(name, qtype)
+    try:
+        return _openssl_wire(name, qtype)
+    except ssl.SSLError:
+        if not _windows_tls_available():
+            raise
+    return _windows_wire(name, qtype)
 
 
 class _DnsAnswer(NamedTuple):
@@ -343,6 +399,7 @@ def is_transport_outage(exc):
 
 
 def _lookup(name, *, desktop=False):
+    deadline = _lookup_deadline.set(time.monotonic() + 16.0)
     try:
         result, ttl = _answer(name, 1, _wire(name, "A"))
         if result == "no_data":
@@ -353,11 +410,17 @@ def _lookup(name, *, desktop=False):
     except (ValueError, TypeError, RecursionError, OSError, http.client.HTTPException) as exc:
         if not desktop:
             return "unavailable", 3
+        if _windows_tls_available():
+            from .win_resolver import WinResolverError
+            if isinstance(exc, WinResolverError):
+                return exc.verdict, 3
         if isinstance(exc, ssl.SSLError):
             return "resolver-tls", 3
         if is_transport_outage(exc):
             return "resolver-offline", 3
         return "resolver-invalid", 3
+    finally:
+        _lookup_deadline.reset(deadline)
 
 
 def verdict(value):
@@ -431,7 +494,7 @@ def require_unlisted(host, error_type, *, desktop_local=False):
             "resolver-tls": "The secure connection to the site protection service could not be verified.",
             "resolver-invalid": "The site protection service did not provide a usable DNS response.",
             "path-unavailable": "Appa could not refresh local site protection.",
-        }[result]
+        }.get(result, "Windows could not establish a verified connection to the site protection service.")
         raise error_type(message)
 
 
