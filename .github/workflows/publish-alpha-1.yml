@@ -1,0 +1,343 @@
+name: Publish Appa Alpha 1 platform downloads
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-alpha-1.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: publish-appa-alpha-1
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == '8-bit-riely/Appa-Releases' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: v0.5.0-alpha.1
+    steps:
+      - name: Package the verified public release ZIPs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/appa/input"
+          cd "$RUNNER_TEMP/appa"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          curl --fail --location --retry 3 --retry-all-errors --output input/windows.zip "$base/Appa.Alpha.1.zip"
+          curl --fail --location --retry 3 --retry-all-errors --output input/combined.zip "$base/Appa.Alpha.1.Linux.and.Android.zip"
+          cat > organize.py <<'ORGANIZER'
+          from pathlib import Path, PurePosixPath
+          import datetime, gzip, hashlib, io, json, os, shutil, stat, tarfile, zipfile
+
+          root = Path(__file__).resolve().parent
+          inputs, dist, source = (root / name for name in ('input', 'dist', 'source'))
+          source.mkdir(exist_ok=True)
+          dist.mkdir(exist_ok=True)
+          windows = inputs / 'windows.zip'
+          combined = inputs / 'combined.zip'
+          def digest(path):
+              with path.open('rb') as stream:
+                  return hashlib.file_digest(stream, 'sha256').hexdigest()
+          def check(condition, message):
+              if not condition:
+                  raise ValueError(message)
+          def safe(rel):
+              path = PurePosixPath(rel)
+              check(not path.is_absolute() and '..' not in path.parts and '\\' not in rel, rel)
+              return path
+          def export(z, entry, rel):
+              output = source / safe(rel)
+              output.parent.mkdir(parents=True, exist_ok=True)
+              with z.open(entry) as src, output.open('wb') as dest:
+                  shutil.copyfileobj(src, dest)
+              output.chmod(0o755 if (z.getinfo(entry).external_attr >> 16) & 0o111 else 0o644)
+          check(digest(windows) == '4675ebfef8665d4566f5920a6486fb3296bb5c071dc105871ffc337908a3dd93', 'Unexpected Windows ZIP')
+          check(digest(combined) == '3080aab4ee4d0807ba8cde973cd1a362e0ee120881b6149338d31b2f73d0288d', 'Unexpected combined ZIP')
+          apk = dist / 'Appa-Alpha-1-Android.apk'
+          ltar = dist / 'Appa-Alpha-1-Linux-x86_64.tar.gz'
+          wzip = dist / 'Appa.Alpha.1.zip'
+          shutil.copyfile(windows, wzip)
+          with zipfile.ZipFile(windows) as z:
+              for n in z.namelist():
+                  if n == 'Appa/START-HERE.txt' or n.startswith(('Appa/runtime/app/', 'Appa/runtime/ui/')):
+                      if not n.endswith('/'):
+                          export(z, n, 'Windows/' + n.removeprefix('Appa/'))
+          with zipfile.ZipFile(combined) as z:
+              apk.write_bytes(z.read('Android/' + apk.name))
+              check(digest(apk) == '0678a37d98c11ff2c25a1ab291e553d8d2546db7c523171589a85fda280db6b9', 'APK digest mismatch')
+              for n in z.namelist():
+                  if n.startswith('Android/source/') or n in ('Android/emulator-results.json', 'Android/START-HERE.txt', 'Linux/README.md', 'TEST RESULTS.md'):
+                      if not n.endswith('/'):
+                          export(z,n,n)
+              with zipfile.ZipFile(io.BytesIO(z.read('Appa-Alpha-1-Linux-Source.zip'))) as linux_src:
+                  for n in linux_src.namelist():
+                      if not n.endswith('/'):
+                          check(n.startswith('Appa-Alpha-1-Linux-Source/'), n)
+                          export(linux_src,n,'Linux/source/'+n.split('/',1)[1])
+              inventory = json.loads(z.read('Linux/inventory.json'))
+              with ltar.open('wb') as dest, gzip.GzipFile(filename='', fileobj=dest, mode='wb', compresslevel=6, mtime=0) as compressed, tarfile.open(fileobj=compressed, mode='w|', format=tarfile.GNU_FORMAT) as tar:
+                  for n in sorted(i for i in z.namelist() if i.startswith('Linux/') and not i.endswith('/')):
+                      info = z.getinfo(n)
+                      rel = safe(n.removeprefix('Linux/'))
+                      t = tarfile.TarInfo('Appa-Alpha-1-Linux-x86_64/'+str(rel))
+                      t.mode = (info.external_attr >> 16) & 0o777 or 0o644
+                      t.size = info.file_size
+                      t.mtime = int(datetime.datetime(*info.date_time,tzinfo=datetime.timezone.utc).timestamp())
+                      with z.open(n) as f:
+                          tar.addfile(t, f)
+              found = set()
+              with tarfile.open(ltar,'r|gz') as tar:
+                  for member in tar:
+                      rel = member.name.split('/',1)[1]
+                      expected = inventory.get(rel)
+                      if rel == 'inventory.json':
+                          expected = hashlib.sha256(z.read('Linux/inventory.json')).hexdigest()
+                      check(hashlib.file_digest(tar.extractfile(member),'sha256').hexdigest()==expected,rel)
+                      check(member.mode == ((z.getinfo('Linux/'+rel).external_attr >>16)&0o777),rel+' mode')
+                      found.add(rel)
+              check(found == set(inventory)|{'inventory.json'},'Linux inventory mismatch')
+          (source/'README.md').write_text("""# Appa Alpha 1 release sources
+
+          Release materials from Riely Dionne and the JIMNET team. These files were extracted from the published Alpha 1 packages. Download a platform build from [GitHub Releases](https://github.com/8-bit-riely/Appa-Releases/releases/tag/v0.5.0-alpha.1) to run the app.
+
+          | Folder | Contents |
+          | --- | --- |
+          | [Android/source](Android/source/README.md) | Android Java sources, resources, protection data, tests and APK build script. |
+          | [Linux/source](Linux/source/BUILD.md) | Native Chromium guest code, desktop app files, tests and Linux rebuild instructions. |
+          | [Windows](Windows/) | Python application modules, UI, artwork and start guide that shipped with the Windows runtime. The launcher and native Chromium guest are distributed as binaries in the Windows release. |
+
+          [Platform test notes](TEST%20RESULTS.md) and [Android emulator results](Android/emulator-results.json) describe the tests supplied with this alpha. Third-party notices are retained with their associated files.
+          """,encoding='utf-8')
+          szip=dist/'Appa-Alpha-1-Release-Sources.zip'
+          with zipfile.ZipFile(szip,'w') as zout:
+              for path in sorted(source.rglob('*')):
+                  if path.is_file():
+                      zi=zipfile.ZipInfo('Appa-Alpha-1-Release-Sources/'+path.relative_to(source).as_posix(), (2026,12,3,0,0,0))
+                      zi.create_system=3
+                      zi.external_attr=path.stat().st_mode<<16
+                      zout.writestr(zi,path.read_bytes(),compress_type=zipfile.ZIP_DEFLATED,compresslevel=6)
+          with zipfile.ZipFile(szip) as z:
+              check(z.testzip() is None, 'Sources ZIP CRC failure')
+              for info in z.infolist():
+                  original=source / safe(info.filename.split('/',1)[1])
+                  check(hashlib.sha256(z.read(info)).hexdigest()==digest(original),info.filename)
+          files=[wzip,ltar,apk,szip]
+          (dist/'SHA256SUMS.txt').write_text(''.join(f'{digest(p)}  {p.name}\n' for p in files),encoding='ascii')
+          print('Linux inventory and permissions verified:',len(found))
+          print('Source files verified:',len([p for p in source.rglob('*') if p.is_file()]))
+          for p in files: print(p.name, p.stat().st_size, digest(p))
+          ORGANIZER
+          python3 organize.py
+      - name: Upload missing assets and verify public metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/appa"
+          cat > release_helpers.py <<'HELPERS'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          tag = os.environ['TAG']
+          base = f'https://github.com/{repo}/releases/download/{tag}'
+          api = f'repos/{repo}/releases/tags/{tag}'
+
+          def gh(*args):
+              return subprocess.check_output(['gh', *args], text=True)
+
+          def release():
+              data = json.loads(gh('api', api))
+              if data['id'] != 467507937 or data['tag_name'] != tag or data['draft'] or not data['prerelease']:
+                  raise RuntimeError('Unexpected release identity or publication state')
+              return data
+
+          def sha256(path):
+              with path.open('rb') as stream:
+                  return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+          def get_asset(assets, name):
+              matches = [asset for asset in assets if asset['name'] == name]
+              if len(matches) > 1:
+                  raise ValueError(f'Duplicate release asset {name}')
+              return matches[0] if matches else None
+
+          def verify(asset, path, name):
+              if not asset or (
+                  asset['state'] != 'uploaded'
+                  or asset['size'] != path.stat().st_size
+                  or asset['digest'] != 'sha256:' + sha256(path)
+                  or asset['browser_download_url'] != f'{base}/{name}'
+              ):
+                  raise ValueError(f'GitHub asset differs: {name}')
+
+          def expected():
+              assets = {
+                  'Appa.Alpha.1.zip': Path('input/windows.zip'),
+                  'Appa.Alpha.1.Linux.and.Android.zip': Path('input/combined.zip'),
+              }
+              for name in ('Appa-Alpha-1-Android.apk', 'Appa-Alpha-1-Linux-x86_64.tar.gz',
+                           'Appa-Alpha-1-Release-Sources.zip', 'SHA256SUMS.txt'):
+                  assets[name] = Path('dist') / name
+              return assets
+
+          def verify_all():
+              assets = release()['assets']
+              for name, path in expected().items():
+                  verify(get_asset(assets, name), path, name)
+          HELPERS
+          python3 - <<'UPLOAD'
+          from release_helpers import expected, get_asset, gh, release, repo, tag, verify, verify_all
+
+          assets = release()['assets']
+          missing = []
+          for name, path in expected().items():
+              asset = get_asset(assets, name)
+              if asset is None and path.parent.name == 'dist':
+                  missing.append(path)
+              else:
+                  verify(asset, path, name)
+
+          for path in missing:
+              gh('release', 'upload', tag, str(path), '--repo', repo)
+
+          verify_all()
+          print('All six GitHub release assets verified by name, size, state, URL, and SHA-256.')
+          UPLOAD
+      - name: Publish browsable release sources and README
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/appa"
+          gh auth setup-git
+          git clone --depth=1 --branch main "https://github.com/$GITHUB_REPOSITORY.git" repository
+          python3 - <<'SOURCE'
+          from pathlib import Path
+          import shutil
+          from release_helpers import sha256
+
+          checkout = Path('repository')
+          from_tree = Path('source')
+          to_tree = checkout / 'source'
+          if to_tree.exists():
+              def contents(root):
+                  return {p.relative_to(root): (sha256(p), bool(p.stat().st_mode & 0o111))
+                          for p in root.rglob('*') if p.is_file()}
+              if to_tree.is_symlink() or any(p.is_symlink() for p in to_tree.rglob('*')) or contents(from_tree) != contents(to_tree):
+                  raise RuntimeError('Existing repository source differs; no source replaced')
+          else:
+              shutil.copytree(from_tree, to_tree)
+
+          readme = checkout / 'README.md'
+          old = """# Appa
+
+          Appa is an independent research browser from Riely Dionne and the JIMNET team. In Explore, choose the pages you want to read and follow excerpts back to their sources. Save a passage with its original link, add a note, or compare it with a second passage in your local library.
+
+          [Browse releases and downloads](https://github.com/8-bit-riely/Appa-Releases/releases)
+
+          ## Choose your Alpha 1 package
+
+          | Platform | Package | First launch |
+          | --- | --- | --- |
+          | Windows x64 | Windows ZIP | Extract the entire ZIP and open `Appa/Appa.exe`. Keep the runtime folder next to the executable. |
+          | Linux x86-64 | Linux and Android ZIP | Extract on Linux. From the `Linux` folder, run `./Appa` in an X11 or XWayland desktop session. |
+          | Android 9 or newer | Linux and Android ZIP | Extract the ZIP and open `Android/Appa-Alpha-1-Android.apk` on your phone. |
+
+          Windows and Linux bundle Chromium. Android uses the phone’s System WebView. Each release lists its package checksums, platform differences, and testing details.
+
+          [Report a problem](https://github.com/8-bit-riely/Appa-Releases/issues) with your platform, the steps you took, and what happened.
+          """
+          new = """# Appa
+
+          Appa is an independent research browser from Riely Dionne and the JIMNET team. In Explore, choose the pages you want to read and follow excerpts back to their sources. Save a passage with its original link, add a note, or compare it with a second passage in your local library.
+
+          [Browse releases and downloads](https://github.com/8-bit-riely/Appa-Releases/releases)
+
+          ## Choose your Alpha 1 package
+
+          | Platform | Package | First launch |
+          | --- | --- | --- |
+          | Windows x64 | [Windows x64 ZIP](https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa.Alpha.1.zip) | Extract the entire ZIP and open `Appa/Appa.exe`. Keep the runtime folder next to the executable. |
+          | Linux x86-64 | [Linux portable tar.gz](https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa-Alpha-1-Linux-x86_64.tar.gz) | Extract on Linux. In the `Appa-Alpha-1-Linux-x86_64` folder, run `./Appa` in an X11 or XWayland session. |
+          | Android 9 or newer | [Android APK](https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa-Alpha-1-Android.apk) | Download and open the signed preview APK on the device. |
+
+          Windows and Linux bundle Chromium. Android uses the phone’s System WebView. Each release lists its package checksums, platform differences, and testing details.
+
+          ## Source and verification
+
+          Browse the [release sources](source/README.md), [platform test results](source/TEST%20RESULTS.md), and [Android emulator checks](source/Android/emulator-results.json). The same sources are available as a [single archive](https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa-Alpha-1-Release-Sources.zip). Use the [SHA-256 checksums](https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/SHA256SUMS.txt) to verify your downloads.
+
+          [Report a problem](https://github.com/8-bit-riely/Appa-Releases/issues) with your platform, the steps you took, and what happened.
+          """
+          current = readme.read_text(encoding='utf-8')
+          if current == old:
+              readme.write_text(new, encoding='utf-8')
+          elif current != new:
+              raise RuntimeError('README has changed; refusing to overwrite concurrent edits')
+          SOURCE
+          cd repository
+          git add -f -- README.md source/
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish Appa Alpha 1 release sources and platform downloads'
+            git push origin HEAD:refs/heads/main
+          fi
+      - name: Update and verify release download links
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/appa"
+          python3 - <<'NOTES'
+          from pathlib import Path
+          from release_helpers import base, gh, release, repo, tag, verify_all
+
+          verify_all()
+          body = release()['body'].replace('\r\n', '\n')
+          old_start = '## Downloads\n'
+          old_end = 'Windows and Linux bundle Chromium.'
+          start = body.index(old_start)
+          end = body.index(old_end, start)
+          old = f"""## Downloads
+
+          | Platform | What to download | How to start |
+          | --- | --- | --- |
+          | Windows x64 | [Windows ZIP]({base}/Appa.Alpha.1.zip), about 202 MiB | Extract the entire archive and open `Appa/Appa.exe`. Keep the runtime folder beside it. |
+          | Linux x86-64 | [Linux and Android ZIP]({base}/Appa.Alpha.1.Linux.and.Android.zip), about 378 MiB | Extract on a Linux filesystem. From the `Linux` folder run `./Appa` in an X11 or XWayland session. See the included README for dependencies. |
+          | Android 9 or newer | [Linux and Android ZIP]({base}/Appa.Alpha.1.Linux.and.Android.zip), about 378 MiB | Extract the ZIP and open `Android/Appa-Alpha-1-Android.apk` on your phone. The bundle also includes source and platform test notes. |
+
+          """
+          new = f"""## Downloads
+
+          | Platform | Download | How to start |
+          | --- | --- | --- |
+          | Windows x64 | [Windows ZIP]({base}/Appa.Alpha.1.zip) | Extract the entire ZIP and open `Appa/Appa.exe`. Keep the runtime folder beside it. |
+          | Linux x86-64 | [Portable Linux tar.gz]({base}/Appa-Alpha-1-Linux-x86_64.tar.gz) | Extract on Linux, open the `Appa-Alpha-1-Linux-x86_64` folder and run `./Appa` in an X11 or XWayland session. Platform requirements are in the included README. |
+          | Android 9 or newer | [Standalone Android APK]({base}/Appa-Alpha-1-Android.apk) | Download and open the signed preview APK on your phone. |
+
+          [Release source archive]({base}/Appa-Alpha-1-Release-Sources.zip) · [Browse source files](https://github.com/{repo}/tree/main/source) · [SHA-256 checksums]({base}/SHA256SUMS.txt) · [Original Linux and Android ZIP]({base}/Appa.Alpha.1.Linux.and.Android.zip)
+
+          """
+          current = body[start:end]
+          if current == new:
+              print('Release notes already match.')
+          elif current == old:
+              desired = body[:start] + new + body[end:]
+              path = Path('release-notes.md')
+              path.write_text(desired, encoding='utf-8')
+              if release()['body'].replace('\r\n', '\n') != body:
+                  raise RuntimeError('Release notes changed concurrently; rerun')
+              gh('release', 'edit', tag, '--repo', repo, '--notes-file', str(path))
+              if release()['body'].replace('\r\n', '\n').rstrip() != desired.rstrip():
+                  raise RuntimeError('Release notes failed read-back verification')
+          else:
+              raise RuntimeError('Download instructions have changed; refusing to overwrite edits')
+          NOTES
