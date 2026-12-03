@@ -16,6 +16,7 @@ import secrets
 import threading
 import time
 
+from .appa import threat_dns
 from .appa.network import BanappPolicyError, resolve_public_host
 from .connection_admission import AdmissionError, ExclusiveWindowsListener, ConnectionAdmission, http_head
 
@@ -59,7 +60,7 @@ def connect_target(value: str) -> tuple[str, int]:
 
 
 def public_addresses(host: str, port: int) -> list[str]:
-    addresses = resolve_public_host(host, port)
+    addresses = resolve_public_host(host, port, temporary_dns_fallback=threat_dns.desktop_public_addresses)
     for address in addresses:
         ip = ipaddress.ip_address(address)
         if not ip.is_global or ip.is_multicast:

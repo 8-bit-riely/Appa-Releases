@@ -7,7 +7,7 @@ import re
 import socket
 from datetime import datetime, timezone
 from email.message import Message
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -134,8 +134,9 @@ def _is_blocked_ip(address: str, scope_id: int = 0) -> bool:
         )
     )
 
-def resolve_public_host(host: str, port: int) -> list[str]:
-    """Resolve a host and reject the whole answer set if any address is local."""
+def resolve_public_host(host: str, port: int, *,
+                        temporary_dns_fallback: Callable[[str], tuple[str, ...]] | None = None) -> list[str]:
+    """Resolve and validate peers. Only the desktop CONNECT proxy provides a fallback."""
 
     if phish_hosts.is_listed(host):
         raise BanappPolicyError(phish_hosts.MESSAGE)
@@ -149,21 +150,33 @@ def resolve_public_host(host: str, port: int) -> list[str]:
     except ValueError:
         pass
 
+    used_fallback = False
     try:
         records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
-        raise BanappPolicyError(f"DNS lookup failed: {exc}") from exc
+        if temporary_dns_fallback is None or exc.errno != socket.EAI_AGAIN:
+            raise BanappPolicyError(f"DNS lookup failed: {exc}") from exc
+        # An explicit negative system response remains final. Only a temporary
+        # lookup failure may consult the desktop's filtered resolver.
+        try:
+            peers = temporary_dns_fallback(host)
+        except ValueError as failure:
+            raise BanappPolicyError("The protective resolver could not supply public addresses") from failure
+        if not isinstance(peers, tuple) or any(not isinstance(peer, str) or "%" in peer for peer in peers):
+            raise BanappPolicyError("The protective resolver returned an invalid address set")
+        candidates = [(peer, 0) for peer in peers]
+        used_fallback = True
+    else:
+        socket_addresses = (record[4] for record in records)
+        candidates = [(peer[0], peer[3] if len(peer) > 3 else 0) for peer in socket_addresses]
 
-    if not records:
+    if not candidates:
         raise BanappPolicyError("DNS lookup returned no addresses")
 
     addresses: list[str] = []
     rejected_peer = False
     has_translated_peer = False
-    for record in records:
-        sockaddr = record[4]
-        address = sockaddr[0]
-        scope_id = sockaddr[3] if len(sockaddr) > 3 else 0
+    for address, scope_id in candidates:
         try:
             if _is_blocked_ip(address, scope_id):
                 raise BanappPolicyError("blocked private/local network address")
@@ -177,7 +190,7 @@ def resolve_public_host(host: str, port: int) -> list[str]:
             continue
         if canonical not in addresses:
             addresses.append(canonical)
-    if rejected_peer and (has_translated_peer or not addresses):
+    if rejected_peer and (used_fallback or has_translated_peer or not addresses):
         raise BanappPolicyError("Appa blocked the destination network address.")
     if not addresses:
         raise BanappPolicyError("DNS lookup returned no usable addresses")
