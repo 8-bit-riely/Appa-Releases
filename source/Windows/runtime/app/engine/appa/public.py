@@ -4,7 +4,7 @@ import sys
 from urllib.parse import urlsplit
 
 
-def require_public(address):
+def require_public(address, scope_id=0):
     # The audit hook runs at the actual numeric socket connection, after any
     # urllib DNS lookup. Keep the same transition/mapped-address policy as
     # preflight so rebinding cannot change that boundary between the two.
@@ -13,7 +13,7 @@ def require_public(address):
     from .net_lists import is_threat_ip
     if is_threat_ip(address):
         raise ValueError("Appa blocked the destination network address.")
-    if _is_blocked_ip(address):
+    if _is_blocked_ip(address, scope_id):
         raise ValueError("Appa requires a public internet address")
 
 
@@ -47,7 +47,8 @@ def guard(event, args):
         dest = args[1]
         if not isinstance(dest, tuple) or len(dest) < 2 or dest[1] != 443:
             raise ValueError("Appa research connects only to HTTPS peers on port 443")
-        require_public(dest[0])
+        scope_id = dest[3] if len(dest) > 3 else 0
+        require_public(dest[0], scope_id)
 
 
 def enable_network_guard():

@@ -149,7 +149,8 @@ class WebGuard:
             hit = self.hosts.get(host)
             if hit and time.monotonic() < hit[1]:
                 return hit[0]
-        reply = self.local("/api/site-verdict", {"host":host}, 1024, 8)
+        # Allow for a direct connection attempt plus tunneled A and AAAA queries.
+        reply = self.local("/api/site-verdict", {"host":host}, 1024, 19)
         if not isinstance(reply,dict) or reply.get("verdict") not in AGES:
             return "unavailable"
         verdict, age = reply["verdict"], reply.get("max_age")

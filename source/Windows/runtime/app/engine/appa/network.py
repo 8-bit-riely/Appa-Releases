@@ -7,7 +7,7 @@ import re
 import socket
 from datetime import datetime, timezone
 from email.message import Message
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -15,7 +15,7 @@ from .route import ROUTE_PROFILE_SCHEMA, decide_route, make_connection_receipt
 from .public import validate_url
 from .threat_dns import require_unlisted
 from .path_threats import require_clear
-from .net_lists import is_ad, is_threat_ip
+from .net_lists import is_ad, is_threat_ip, nat64_ipv4
 from . import phish_hosts
 from urllib.request import ProxyHandler
 
@@ -111,16 +111,17 @@ def _title_for_url(url: str) -> str:
     clean = clean.split("/", 1)[0]
     return clean or "Appa"
 
-def _is_blocked_ip(address: str) -> bool:
+def _is_blocked_ip(address: str, scope_id: int = 0) -> bool:
     ip = ipaddress.ip_address(address.strip("[]"))
+    translated = nat64_ipv4(ip)
+    if translated is not None:
+        return scope_id != 0 or ip.scope_id is not None or _is_blocked_ip(str(translated))
     if not ip.is_global:
         return True
     if isinstance(ip, ipaddress.IPv6Address):
         if ip.ipv4_mapped is not None and _is_blocked_ip(str(ip.ipv4_mapped)):
             return True
         if ip.teredo is not None or ip.sixtofour is not None:
-            return True
-        if ip in ipaddress.ip_network("64:ff9b::/96") and _is_blocked_ip(str(ipaddress.IPv4Address(int(ip) & 0xffffffff))):
             return True
     return any(
         (
@@ -133,8 +134,9 @@ def _is_blocked_ip(address: str) -> bool:
         )
     )
 
-def resolve_public_host(host: str, port: int) -> list[str]:
-    """Resolve a host and reject the whole answer set if any address is local."""
+def resolve_public_host(host: str, port: int, *,
+                        temporary_dns_fallback: Callable[[str], tuple[str, ...]] | None = None) -> list[str]:
+    """Resolve and validate peers. Only the desktop CONNECT proxy provides a fallback."""
 
     if phish_hosts.is_listed(host):
         raise BanappPolicyError(phish_hosts.MESSAGE)
@@ -148,22 +150,39 @@ def resolve_public_host(host: str, port: int) -> list[str]:
     except ValueError:
         pass
 
+    used_fallback = False
     try:
         records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
-        raise BanappPolicyError(f"DNS lookup failed: {exc}") from exc
+        if temporary_dns_fallback is None or exc.errno != socket.EAI_AGAIN:
+            raise BanappPolicyError(f"DNS lookup failed: {exc}") from exc
+        # An explicit negative system response remains final. Only a temporary
+        # lookup failure may consult the desktop's filtered resolver.
+        try:
+            peers = temporary_dns_fallback(host)
+        except ValueError as failure:
+            raise BanappPolicyError("The protective resolver could not supply public addresses") from failure
+        if not isinstance(peers, tuple) or any(not isinstance(peer, str) or "%" in peer for peer in peers):
+            raise BanappPolicyError("The protective resolver returned an invalid address set")
+        candidates = [(peer, 0) for peer in peers]
+        used_fallback = True
+    else:
+        socket_addresses = (record[4] for record in records)
+        candidates = [(peer[0], peer[3] if len(peer) > 3 else 0) for peer in socket_addresses]
 
-    if not records:
+    if not candidates:
         raise BanappPolicyError("DNS lookup returned no addresses")
 
     addresses: list[str] = []
     rejected_peer = False
-    for record in records:
-        address = record[4][0]
+    has_translated_peer = False
+    for address, scope_id in candidates:
         try:
-            if _is_blocked_ip(address):
+            if _is_blocked_ip(address, scope_id):
                 raise BanappPolicyError("blocked private/local network address")
-            canonical = ipaddress.ip_address(address).compressed
+            peer = ipaddress.ip_address(address)
+            has_translated_peer = has_translated_peer or nat64_ipv4(peer) is not None
+            canonical = peer.compressed
         except ValueError as exc:
             raise BanappPolicyError("DNS lookup returned an invalid address") from exc
         if is_threat_ip(canonical):
@@ -171,7 +190,7 @@ def resolve_public_host(host: str, port: int) -> list[str]:
             continue
         if canonical not in addresses:
             addresses.append(canonical)
-    if not addresses and rejected_peer:
+    if rejected_peer and (used_fallback or has_translated_peer or not addresses):
         raise BanappPolicyError("Appa blocked the destination network address.")
     if not addresses:
         raise BanappPolicyError("DNS lookup returned no usable addresses")

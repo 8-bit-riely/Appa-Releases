@@ -7,8 +7,12 @@ import json
 import re
 import ssl
 import threading
-from .net_lists import is_ad, is_threat_ip
+from typing import NamedTuple
+from urllib.parse import urlsplit
+from urllib.request import getproxies, proxy_bypass
+from .net_lists import is_ad, is_threat_ip, nat64_ipv4
 from . import phish_hosts
+from .public import require_public
 import time
 
 
@@ -17,12 +21,17 @@ MAX_BODY = 48 * 1024
 MAX_CACHE = 1024
 MAX_PENDING = 32
 TIMEOUT = 2.5
+PROXY_TIMEOUT = 6.0
+LOOKUP_WAIT = TIMEOUT + 2 * PROXY_TIMEOUT + 2
+DIRECT_RETRY = 30.0
 _labels = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.ASCII)
 _internal = ("localhost", "local", "internal", "intranet", "corp", "home", "lan",
              "test", "invalid", "example", "onion", "arpa")
 _mutex = threading.Lock()
 _cache = OrderedDict()
 _pending = {}
+_direct_retry_at = 0.0
+_desktop_proxy_enabled = False
 
 
 def domain(value):
@@ -43,10 +52,71 @@ def domain(value):
     return None
 
 
+def _proxy_connection(context):
+    # Only this fixed, authenticated TLS origin can be reached through the proxy.
+    # No proxy credentials or fallback to a weaker TLS configuration are used.
+    try:
+        url = getproxies().get("https")
+        if not url or proxy_bypass(PROVIDER):
+            return None
+        route = urlsplit(url)
+        if (route.scheme != "http" or not route.hostname or route.username is not None
+                or route.password is not None or route.path not in ("", "/")
+                or route.query or route.fragment or route.port == 0):
+            return None
+        connection = http.client.HTTPSConnection(route.hostname, route.port or 80,
+                                                timeout=PROXY_TIMEOUT, context=context)
+        connection.set_tunnel(PROVIDER, 443, headers={"Host": PROVIDER + ":443"})
+        return connection
+    except (OSError, ValueError):
+        return None
+
+
+def enable_desktop_proxy_fallback():
+    """Enable the resolver-only fallback in the desktop launcher service."""
+    global _desktop_proxy_enabled
+    _desktop_proxy_enabled = True
+
+
+def _resolver_connection():
+    global _direct_retry_at
+    context = ssl.create_default_context()
+    if not _desktop_proxy_enabled:
+        # Guarded Reader workers and standalone callers keep their direct route.
+        return http.client.HTTPSConnection(PROVIDER, timeout=TIMEOUT, context=context)
+    with _mutex:
+        recent_failure = time.monotonic() < _direct_retry_at
+    if recent_failure:
+        proxy = _proxy_connection(context)
+        if proxy is not None:
+            return proxy
+    direct = http.client.HTTPSConnection(PROVIDER, timeout=TIMEOUT, context=context)
+    try:
+        direct.connect()
+    except ssl.SSLError:
+        direct.close()
+        raise
+    except OSError:
+        direct.close()
+        proxy = _proxy_connection(context)
+        if proxy is None:
+            raise
+        try:
+            proxy.connect()
+        except (OSError, http.client.HTTPException):
+            proxy.close()
+            raise
+        # One verified CONNECT/TLS session establishes this fixed route. Probe
+        # direct again shortly. Other site checks can avoid its earlier timeout.
+        with _mutex:
+            _direct_retry_at = time.monotonic() + DIRECT_RETRY
+        return proxy
+    return direct
+
+
 def _wire(name, qtype):
-    # A constant HTTPS origin and validated DNS labels. HTTP proxy settings,
-    # redirects, cookies, the page path, and referrer never enter the query.
-    conn = http.client.HTTPSConnection(PROVIDER, timeout=TIMEOUT, context=ssl.create_default_context())
+    # No redirects, cookies, visit paths, or referrers enter this fixed-origin request.
+    conn = _resolver_connection()
     try:
         conn.request("GET", f"/dns-query?name={name}&type={qtype}",
                      headers={"Accept": "application/dns-json"})
@@ -61,25 +131,37 @@ def _wire(name, qtype):
         conn.close()
 
 
-def _answer(name, kind, data):
+class _DnsAnswer(NamedTuple):
+    verdict: str
+    ttl: int
+    terminal: str = ""
+    addresses: tuple[str, ...] = ()
+
+
+def _classify(name, kind, data, *, for_connection=False):
     # A positive answer is evidence of an unlisted domain only when its owner
     # is the question or a member of the authenticated answer's CNAME chain.
     if not isinstance(data, dict) or data.get("TC") is not False:
         raise ValueError("Incomplete DNS response")
     question = data.get("Question")
     if (not isinstance(question, list) or len(question) != 1 or not isinstance(question[0], dict)
-            or question[0].get("type") != kind or domain(question[0].get("name")) != name):
+            or type(question[0].get("type")) is not int or question[0]["type"] != kind
+            or domain(question[0].get("name")) != name):
         raise ValueError("Mismatched DNS question")
     comments = data.get("Comment", [])
     if isinstance(comments, list) and any(isinstance(s, str) and
             re.match(r"^EDE\((?:15|16|17|18)\):", s) for s in comments):
-        return "listed", 60
+        return _DnsAnswer("listed", 60)
+    if for_connection and (not isinstance(comments, list) or comments):
+        # A provider diagnostic may describe filtering, synthesis, or a stale
+        # answer. An ambiguous response cannot supply an actual connection IP.
+        raise ValueError("Protective DNS returned a diagnostic")
     if type(data.get("Status")) is not int:
         raise ValueError("Missing DNS status")
     if data["Status"] == 3:
-        return "unknown", 10
+        return _DnsAnswer("unknown", 10)
     if data["Status"] != 0:
-        return "unavailable", 3
+        return _DnsAnswer("unavailable", 3)
     answers = data.get("Answer", [])
     if not isinstance(answers, list) or len(answers) > 128:
         raise ValueError("Invalid DNS answer set")
@@ -88,11 +170,14 @@ def _answer(name, kind, data):
         if not isinstance(item, dict):
             raise ValueError("Invalid DNS record")
         record_type = item.get("type")
+        if for_connection and (type(record_type) is not int or record_type not in (5, kind)):
+            raise ValueError("Unexpected address record type")
         if record_type not in (5, kind):
             continue
         owner = domain(item.get("name"))
         record_ttl = item.get("TTL")
-        if not owner or type(record_ttl) is not int or record_ttl < 0:
+        if (not owner or type(record_ttl) is not int or record_ttl < 0
+                or (for_connection and record_ttl > 2**31 - 1)):
             raise ValueError("Invalid DNS owner or TTL")
         ttl = min(ttl, record_ttl)
         if record_type == 5:
@@ -101,34 +186,78 @@ def _answer(name, kind, data):
                 raise ValueError("Invalid DNS alias")
             aliases[owner] = target
         else:
-            address = ipaddress.ip_address(item.get("data"))
+            raw_address = item.get("data")
+            if for_connection and (not isinstance(raw_address, str) or "%" in raw_address):
+                raise ValueError("Invalid address record")
+            address = ipaddress.ip_address(raw_address)
             if address.version != (4 if kind == 1 else 6):
                 raise ValueError("Invalid DNS address family")
             if address.is_unspecified:
-                return "listed", min(ttl, 60)
+                return _DnsAnswer("listed", min(ttl, 60))
+            translated = nat64_ipv4(address)
+            if translated is not None and (address.scope_id is not None or not translated.is_global
+                                           or translated.is_multicast or translated.is_reserved):
+                return _DnsAnswer("unclassified", min(ttl, 30))
             if not address.is_global or address.is_multicast:
-                return "unclassified", min(ttl, 30)
+                return _DnsAnswer("unclassified", min(ttl, 30))
+            if for_connection:
+                require_public(address.compressed)
             routes.setdefault(owner, []).append(address)
     seen = set()
     owner = name
     while owner in aliases:
         if phish_hosts.is_listed(owner):
-            return "phish-host", 0
+            return _DnsAnswer("phish-host", 0)
         if is_ad(owner):
-            return 'ad', min(ttl, 180)
+            return _DnsAnswer("ad", min(ttl, 180))
         if owner in seen or owner in routes:
             raise ValueError("Ambiguous DNS alias")
         seen.add(owner)
         owner = aliases[owner]
     if phish_hosts.is_listed(owner):
-        return "phish-host", 0
+        return _DnsAnswer("phish-host", 0)
     if is_ad(owner):
-        return "ad", min(ttl, 180)
+        return _DnsAnswer("ad", min(ttl, 180))
+    if for_connection and (set(aliases) != seen or set(routes) - {owner}):
+        raise ValueError("Unrelated records in the protective DNS answer")
     if owner not in routes:
-        return "no_data", ttl
-    if all(is_threat_ip(address) for address in routes[owner]):
-        return "ip-listed", min(ttl, 60)
-    return "unlisted", ttl
+        return _DnsAnswer("no_data", ttl, owner)
+    peers = routes[owner]
+    listed_count = sum(is_threat_ip(peer) for peer in peers)
+    if listed_count and (for_connection or listed_count == len(peers)
+                         or any(nat64_ipv4(peer) is not None for peer in peers)):
+        return _DnsAnswer("ip-listed", min(ttl, 60))
+    addresses = tuple(dict.fromkeys(peer.compressed for peer in peers)) if for_connection else ()
+    return _DnsAnswer("unlisted", ttl, owner, addresses)
+
+
+def _answer(name, kind, data):
+    answer = _classify(name, kind, data)
+    return answer.verdict, answer.ttl
+
+
+def desktop_public_addresses(host):
+    """One-shot numeric peers from the desktop's authenticated protective resolver."""
+    name = domain(host)
+    if not _desktop_proxy_enabled or not name or is_ad(name) or phish_hosts.is_listed(name):
+        raise ValueError("Protective DNS cannot supply this destination")
+
+    addresses = []
+    terminal = None
+    try:
+        for kind, label in ((1, "A"), (28, "AAAA")):
+            answer = _classify(name, kind, _wire(name, label), for_connection=True)
+            if answer.verdict not in ("unlisted", "no_data"):
+                raise ValueError("Protective DNS denied the destination")
+            if terminal is not None and terminal != answer.terminal:
+                raise ValueError("Inconsistent protective DNS aliases")
+            terminal = answer.terminal
+            addresses.extend(answer.addresses)
+    except (OSError, http.client.HTTPException, TypeError, RecursionError) as exc:
+        raise ValueError("Protective DNS could not verify both address families") from exc
+    if not addresses:
+        raise ValueError("Protective DNS returned no public addresses")
+    return tuple(addresses)
 
 
 def _lookup(name):
@@ -162,7 +291,7 @@ def verdict(value):
             pending = _pending[name] = Future()
     if not owner:
         try:
-            return pending.result(timeout=TIMEOUT * 2 + 1)
+            return pending.result(timeout=LOOKUP_WAIT if _desktop_proxy_enabled else TIMEOUT * 2 + 1)
         except TimeoutError:
             return "unavailable"
     try:
