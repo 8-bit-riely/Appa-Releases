@@ -66,7 +66,7 @@ Windows and Linux bundle Chromium and receive browser-engine updates through rep
 
 [Report an issue with your platform, steps, and observed result][issues] · [Cite this release](CITATION.cff)
 
-[windows]: https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa.Alpha.1.zip
+[windows]: https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa-Windows-x64-0.5.0.6.zip
 [combined]: https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa.Alpha.1.Linux.and.Android.zip
 [release]: https://github.com/8-bit-riely/Appa-Releases/releases/tag/v0.5.0-alpha.1
 [issues]: https://github.com/8-bit-riely/Appa-Releases/issues
