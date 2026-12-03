@@ -237,51 +237,24 @@ jobs:
               shutil.copytree(from_tree, to_tree)
 
           readme = checkout / 'README.md'
-          old = """# Appa
-
-          Appa is an independent research browser from Riely Dionne and the JIMNET team. In Explore, choose the pages you want to read and follow excerpts back to their sources. Save a passage with its original link, add a note, or compare it with a second passage in your local library.
-
-          [Browse releases and downloads](https://github.com/8-bit-riely/Appa-Releases/releases)
-
-          ## Choose your Alpha 1 package
-
-          | Platform | Package | First launch |
-          | --- | --- | --- |
-          | Windows x64 | Windows ZIP | Extract the entire ZIP and open `Appa/Appa.exe`. Keep the runtime folder next to the executable. |
-          | Linux x86-64 | Linux and Android ZIP | Extract on Linux. From the `Linux` folder, run `./Appa` in an X11 or XWayland desktop session. |
-          | Android 9 or newer | Linux and Android ZIP | Extract the ZIP and open `Android/Appa-Alpha-1-Android.apk` on your phone. |
-
-          Windows and Linux bundle Chromium. Android uses the phone’s System WebView. Each release lists its package checksums, platform differences, and testing details.
-
-          [Report a problem](https://github.com/8-bit-riely/Appa-Releases/issues) with your platform, the steps you took, and what happened.
-          """
-          new = """# Appa
-
-          Appa is an independent research browser from Riely Dionne and the JIMNET team. In Explore, choose the pages you want to read and follow excerpts back to their sources. Save a passage with its original link, add a note, or compare it with a second passage in your local library.
-
-          [Browse releases and downloads](https://github.com/8-bit-riely/Appa-Releases/releases)
-
-          ## Choose your Alpha 1 package
-
-          | Platform | Package | First launch |
-          | --- | --- | --- |
-          | Windows x64 | [Windows x64 ZIP](https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa.Alpha.1.zip) | Extract the entire ZIP and open `Appa/Appa.exe`. Keep the runtime folder next to the executable. |
-          | Linux x86-64 | [Linux portable tar.gz](https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa-Alpha-1-Linux-x86_64.tar.gz) | Extract on Linux. In the `Appa-Alpha-1-Linux-x86_64` folder, run `./Appa` in an X11 or XWayland session. |
-          | Android 9 or newer | [Android APK](https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa-Alpha-1-Android.apk) | Download and open the signed preview APK on the device. |
-
-          Windows and Linux bundle Chromium. Android uses the phone’s System WebView. Each release lists its package checksums, platform differences, and testing details.
-
-          ## Source and verification
-
-          Browse the [release sources](source/README.md), [platform test results](source/TEST%20RESULTS.md), and [Android emulator checks](source/Android/emulator-results.json). The same sources are available as a [single archive](https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa-Alpha-1-Release-Sources.zip). Use the [SHA-256 checksums](https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/SHA256SUMS.txt) to verify your downloads.
-
-          [Report a problem](https://github.com/8-bit-riely/Appa-Releases/issues) with your platform, the steps you took, and what happened.
-          """
           current = readme.read_text(encoding='utf-8')
-          if current == old:
-              readme.write_text(new, encoding='utf-8')
-          elif current != new:
-              raise RuntimeError('README has changed; refusing to overwrite concurrent edits')
+          start = '<!-- release-downloads:begin -->'
+          end = '<!-- release-downloads:end -->'
+          if current.count(start) != 1 or current.count(end) != 1 or current.index(start) >= current.index(end):
+              raise RuntimeError('Expected a single marked download section in README.md')
+          prefix, _, rest = current.partition(start)
+          _, _, suffix = rest.partition(end)
+          base = 'https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1'
+          downloads = f"""| Platform | Download | Launch |
+          | --- | --- | --- |
+          | Windows x64 | [Windows ZIP][windows] | Extract the whole ZIP and open `Appa/Appa.exe`. |
+          | Linux x86-64 | [Portable Linux tar.gz]({base}/Appa-Alpha-1-Linux-x86_64.tar.gz) | Extract on Linux. In the `Appa-Alpha-1-Linux-x86_64` folder run `./Appa` in an X11 or XWayland session. |
+          | Android 9 or newer | [Standalone Android APK]({base}/Appa-Alpha-1-Android.apk) | Download and open the signed preview APK on the device. |
+
+          [Original Linux and Android ZIP][combined] · [Release source archive]({base}/Appa-Alpha-1-Release-Sources.zip) · [SHA-256 checksums]({base}/SHA256SUMS.txt)"""
+          updated = prefix + start + '\n\n' + downloads + '\n\n' + end + suffix
+          if updated != current:
+              readme.write_text(updated, encoding='utf-8')
           SOURCE
           cd repository
           git add -f -- README.md source/
