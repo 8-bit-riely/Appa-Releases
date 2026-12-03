@@ -15,9 +15,9 @@ import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 PROJECT = Path(__file__).resolve().parents[1]
-INPUTS_SHA256 = "9820ce402929bd1366f9c3e3763b1fdae51f5f6d94f9fd42db9fe24b93ba216e"
-VERSION = "0.5.0-alpha.1+chromium.2"
-FILE_VERSION = "0.5.0.4"
+INPUTS_SHA256 = "d76b905c32b2593b44d28a4fe3008918c2788c254b8a7bbc1e053f334b718791"
+VERSION = "0.5.0-alpha.1+chromium.3"
+FILE_VERSION = "0.5.0.5"
 ARCHIVE_NAME = "Appa-Alpha-1-Live-Web-Repair-Windows-x64.zip"
 LLVM_ARCHIVE_ROOT = "llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64"
 LLVM_ARCHIVE_SHA256 = "a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b"
@@ -57,6 +57,9 @@ def read_inputs():
     replacements = {}
     for name, expected in pins["replacements"].items():
         replacements["app/" + name] = locked_text(layouts[0] / name, expected)
+    ui_root = PROJECT / "ui" if layouts[0] == PROJECT / "service" else PROJECT / "runtime/ui"
+    for name, expected in pins["ui_replacements"].items():
+        replacements["ui/" + name] = locked_text(ui_root / name, expected)
     return pins, replacements
 
 
@@ -65,11 +68,15 @@ def stage_compiler(work, pins):
     for name, expected in pins["compiler_inputs"].items():
         data = locked_text(PROJECT / name, expected)
         if name == "launcher/launcher.rc":
-            for old, new, count in ((b"0,5,0,3", b"0,5,0,4", 2),
+            for old, new, count in ((b"0,5,0,3", FILE_VERSION.replace(".", ",").encode(), 2),
                                      (b"0.5.0.3", FILE_VERSION.encode(), 1),
                                      (b"0.5.0-alpha.1+chromium.1", VERSION.encode(), 1)):
                 check(data.count(old) == count, "Unexpected baseline Windows version resource")
                 data = data.replace(old, new)
+        if name == "launcher/launcher.manifest":
+            old = b'<assemblyIdentity version="0.5.0.3"'
+            check(data.count(old) == 1, "Unexpected baseline Windows assembly identity")
+            data = data.replace(old, b'<assemblyIdentity version="' + FILE_VERSION.encode() + b'"')
         target = compiler / name
         target.parent.mkdir(exist_ok=True, parents=True)
         target.write_bytes(data)
@@ -114,10 +121,16 @@ def stage_runtime(windows, app, pins, replacements):
     check(len(original_rows) == 343 and digest(rows_bytes(original_rows)) == pins["base_inventory_sha256"],
           "The original runtime does not match the handoff's complete inventory")
     check(replaced == replacements.keys(), "The archive is missing a reviewed replacement")
-    guide = guide.replace(b"0.5.0-alpha.1+chromium.1", VERSION.encode()).replace(b"0.5.0.3", FILE_VERSION.encode())
-    guide += (b"\r\nLive Web repair: the desktop browser can recover from a temporary system DNS failure "
-              b"using Appa's protective resolver. The restored route validates public addresses and "
-              b"pins the chosen peer for each connection.\r\n")
+    for old, new in ((b"0.5.0-alpha.1+chromium.1", VERSION.encode()), (b"0.5.0.3", FILE_VERSION.encode())):
+        check(guide.count(old) == 1, "Unexpected baseline guide version")
+        guide = guide.replace(old, new)
+    old = b"Live domain checks also require the resolver to be reachable."
+    check(guide.count(old) == 1, "Unexpected baseline guide description of domain checks")
+    guide = guide.replace(old, b"If online domain protection cannot be reached, you can choose "
+                          b"Open with local protection for this Appa session. This uses your system's DNS "
+                          b"and Appa's local threat lists. Live domain filtering is unavailable during the outage. "
+                          b"The website must still pass HTTPS certificate validation. To switch back, open "
+                          b"the browser tools and choose Require online protection.")
     (app / "START-HERE.txt").write_bytes(guide)
 
 
@@ -189,6 +202,12 @@ def validate_launcher(app, runtime_hash):
     check(data[offset:offset+6] == b"PE\0\0\x64\x86", "Launcher is not Windows x64")
     for label in (runtime_hash, VERSION, FILE_VERSION):
         check(label.encode("utf-16-le") in data, "The launcher does not contain the reviewed runtime and version")
+    check(b'<assemblyIdentity version="' + FILE_VERSION.encode() + b'"' in data,
+          "Unexpected launcher assembly identity")
+    major, minor, build, revision = map(int, FILE_VERSION.split("."))
+    upper, lower = (major << 16) | minor, (build << 16) | revision
+    fixed_version = struct.pack("<6I", 0xfeef04bd, 0x10000, upper, lower, upper, lower)
+    check(fixed_version in data, "Unexpected numeric launcher file or product version")
     return digest(data)
 
 
