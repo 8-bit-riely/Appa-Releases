@@ -77,6 +77,13 @@ def is_ad(host: str) -> bool:
     return host.lower().rstrip(".") in AD_HOSTS
 
 
+def nat64_ipv4(ip):
+    """Extract an IPv4 destination only from the well-known NAT64 /96."""
+    if ip.version == 6 and ip in _nat64:
+        return ipaddress.IPv4Address(ip.packed[-4:])
+    return None
+
+
 def is_threat_ip(address) -> bool:
     stamp, peers = _peers
     if not _fresh(stamp):
@@ -87,8 +94,9 @@ def is_threat_ip(address) -> bool:
     if ip.version == 6:
         if ip.ipv4_mapped:
             return ip.ipv4_mapped in peers
-        if ip in _nat64:
-            return ipaddress.IPv4Address(int(ip) & 0xffffffff) in peers
+        translated = nat64_ipv4(ip)
+        if translated is not None:
+            return translated in peers
     return False
 
 

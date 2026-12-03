@@ -74,20 +74,11 @@ public final class Protection {
         catch(IllegalArgumentException e){return "Enter a public HTTPS website address.";}
     }
     public boolean allows(String url){return reason(url)==null;}
-    static boolean publicAddress(InetAddress a){
-        if(a==null||a.isAnyLocalAddress()||a.isLoopbackAddress()||a.isSiteLocalAddress()||
-           a.isLinkLocalAddress()||a.isMulticastAddress())return false;
-        byte[] bytes=a.getAddress();
-        int x=bytes[0]&255,y=bytes[1]&255,z=bytes[2]&255;
-        if(bytes.length==4)return x!=0&&x<224&&!(x==100&&y>=64&&y<128)&&
-            !(x==192&&y==0&&(z==0||z==2))&&!(x==198&&(y==18||y==19||y==51&&z==100))&&
-            !(x==203&&y==0&&z==113);
-        return bytes.length==16&&(x&224)==32&&!(x==32&&y==1&&z==13&&(bytes[3]&255)==184);
+    static boolean publicAddress(InetAddress ip) {
+        return PeerAddresses.publicAddress(ip);
     }
-    public boolean allowsAddress(InetAddress ip){
-        if(!publicAddress(ip))return false;
-        Rules peers=lists[2];
-        return !peers.fresh(Rules.now())||!peers.contains(Rules.hash(ip.getAddress()));
+    public boolean allowsAddress(InetAddress ip) {
+        return PeerAddresses.allowsAddress(ip, lists[2], Rules.now());
     }
     public String status(){
         String[] labels={"Phishing pages","Reported hosts","Reported IP addresses"};

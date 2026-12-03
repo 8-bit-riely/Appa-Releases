@@ -7,7 +7,7 @@ import json
 import re
 import ssl
 import threading
-from .net_lists import is_ad, is_threat_ip
+from .net_lists import is_ad, is_threat_ip, nat64_ipv4
 from . import phish_hosts
 import time
 
@@ -106,6 +106,10 @@ def _answer(name, kind, data):
                 raise ValueError("Invalid DNS address family")
             if address.is_unspecified:
                 return "listed", min(ttl, 60)
+            translated = nat64_ipv4(address)
+            if translated is not None and (address.scope_id is not None or not translated.is_global
+                                           or translated.is_multicast or translated.is_reserved):
+                return "unclassified", min(ttl, 30)
             if not address.is_global or address.is_multicast:
                 return "unclassified", min(ttl, 30)
             routes.setdefault(owner, []).append(address)
@@ -126,7 +130,9 @@ def _answer(name, kind, data):
         return "ad", min(ttl, 180)
     if owner not in routes:
         return "no_data", ttl
-    if all(is_threat_ip(address) for address in routes[owner]):
+    peers = routes[owner]
+    listed_count = sum(is_threat_ip(peer) for peer in peers)
+    if listed_count and (listed_count == len(peers) or any(nat64_ipv4(peer) is not None for peer in peers)):
         return "ip-listed", min(ttl, 60)
     return "unlisted", ttl
 
