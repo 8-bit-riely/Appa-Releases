@@ -7,6 +7,7 @@ from http.client import HTTPException, HTTPSConnection
 import io
 import ipaddress
 from pathlib import Path
+import ssl
 import stat
 import threading
 import time
@@ -15,6 +16,7 @@ import zlib
 
 from .feed_cache import atomic_write, check_change, encode_snapshot, read_snapshot
 from .idn import ascii_host
+from . import threat_dns
 
 
 DAY = 86400
@@ -126,12 +128,36 @@ class Snapshot:
         return cls(*read_snapshot(file, MAGIC, MAX_HASHES * 32))
 
 
+def _feed_connection(host, deadline):
+    if host not in (FEED_HOST, CDN_HOST):
+        raise ValueError("Unexpected feed origin")
+    def remaining_timeout():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Feed deadline exceeded")
+        return min(5, remaining)
+    context = ssl.create_default_context()
+    direct = HTTPSConnection(host, timeout=remaining_timeout(), context=context)
+    try:
+        direct.connect()
+    except ssl.SSLError:
+        direct.close()
+        raise
+    except OSError:
+        direct.close()
+        proxy = threat_dns.desktop_feed_proxy(host, context, remaining_timeout())
+        if proxy is None:
+            raise
+        return proxy
+    return direct
+
+
 def fetch_feed():
-    # No proxies, cookies, authentication, referrers or site-specific URL parameters.
+    # Each TLS connection targets a fixed origin. No browsing data is sent.
     host, path = FEED_HOST, FEED_PATH
     deadline = time.monotonic() + 18
     for hop in range(2):
-        conn = HTTPSConnection(host, timeout=5)
+        conn = _feed_connection(host, deadline)
         try:
             conn.request("GET", path, headers={"User-Agent": "Appa-Phishing-Protection/0.5 (JIMNET)",
                                              "Accept": "application/gzip", "Accept-Encoding": "identity"})

@@ -52,12 +52,14 @@ def domain(value):
     return None
 
 
-def _proxy_connection(context):
-    # Only this fixed, authenticated TLS origin can be reached through the proxy.
+def _proxy_connection(context, destination=PROVIDER, timeout=PROXY_TIMEOUT):
+    # Only the protective DNS provider and the two fixed feed origins use this route.
     # No proxy credentials or fallback to a weaker TLS configuration are used.
+    if destination not in (PROVIDER, "data.phishtank.com", "cdn.phishtank.com"):
+        raise ValueError("Unsupported protection data origin")
     try:
         url = getproxies().get("https")
-        if not url or proxy_bypass(PROVIDER):
+        if not url or proxy_bypass(destination):
             return None
         route = urlsplit(url)
         if (route.scheme != "http" or not route.hostname or route.username is not None
@@ -65,11 +67,17 @@ def _proxy_connection(context):
                 or route.query or route.fragment or route.port == 0):
             return None
         connection = http.client.HTTPSConnection(route.hostname, route.port or 80,
-                                                timeout=PROXY_TIMEOUT, context=context)
-        connection.set_tunnel(PROVIDER, 443, headers={"Host": PROVIDER + ":443"})
+                                                timeout=timeout, context=context)
+        connection.set_tunnel(destination, 443, headers={"Host": destination + ":443"})
         return connection
     except (OSError, ValueError):
         return None
+
+
+def desktop_feed_proxy(destination, context, timeout):
+    if not _desktop_proxy_enabled:
+        return None
+    return _proxy_connection(context, destination, timeout)
 
 
 def enable_desktop_proxy_fallback():

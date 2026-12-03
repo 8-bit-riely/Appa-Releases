@@ -55,7 +55,7 @@ def domain(value):
     return None
 
 
-def _resolver_excluded(value):
+def _resolver_excluded(value, destination=PROVIDER):
     if len(value) > 4096 or not value.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in value):
         raise ValueError("Invalid resolver proxy exclusions")
     for item in value.lower().split(","):
@@ -89,16 +89,18 @@ def _resolver_excluded(value):
         if (len(suffix) > 253 or not all(_labels.fullmatch(label) for label in suffix.split("."))
                 or (colon and (not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535))):
             raise ValueError("Invalid resolver proxy exclusion")
-        if (not colon or int(port) == 443) and (PROVIDER == suffix or PROVIDER.endswith("." + suffix)):
+        if (not colon or int(port) == 443) and (destination == suffix or destination.endswith("." + suffix)):
             return True
     return False
 
 
-def _proxy_connection(context):
-    # Only this fixed, authenticated TLS origin can be reached through the proxy.
+def _proxy_connection(context, destination=PROVIDER, timeout=PROXY_TIMEOUT):
+    # Only the protective DNS provider and the two fixed feed origins use this route.
     # No proxy credentials or fallback to a weaker TLS configuration are used.
+    if destination not in (PROVIDER, "data.phishtank.com", "cdn.phishtank.com"):
+        raise ValueError("Unsupported protection data origin")
     try:
-        if _resolver_excluded(_process_bypass) or proxy_bypass(PROVIDER):
+        if _resolver_excluded(_process_bypass, destination) or proxy_bypass(destination):
             return None
         url = _process_proxy if _process_proxy is not None else getproxies().get("https")
         if (not isinstance(url, str) or len(url) > 4096 or
@@ -116,11 +118,17 @@ def _proxy_connection(context):
         elif host.removesuffix(".").split(".")[-1].isdigit():
             ipaddress.IPv4Address(host.removesuffix("."))
         connection = http.client.HTTPSConnection(host, route.port or 80,
-                                                timeout=PROXY_TIMEOUT, context=context)
-        connection.set_tunnel(PROVIDER, 443, headers={"Host": PROVIDER + ":443"})
+                                                timeout=timeout, context=context)
+        connection.set_tunnel(destination, 443, headers={"Host": destination + ":443"})
         return connection
     except (OSError, ValueError):
         return None
+
+
+def desktop_feed_proxy(destination, context, timeout):
+    if not _desktop_proxy_enabled:
+        return None
+    return _proxy_connection(context, destination, timeout)
 
 
 def enable_desktop_proxy_fallback():

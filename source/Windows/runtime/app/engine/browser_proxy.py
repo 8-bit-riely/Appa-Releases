@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 import base64
 import hmac
+from itertools import zip_longest
 import select
 import socket
 import socketserver
@@ -81,24 +82,33 @@ def public_addresses(host: str, port: int) -> list[str]:
 
 def dial_public(host: str, port: int, *, timeout: float = 8.0):
     addresses = public_addresses(host, port)
+    # A long DNS answer must not fill every slot with one address family.
+    v4 = [address for address in addresses if ":" not in address]
+    v6 = [address for address in addresses if ":" in address]
+    families = (v6, v4) if addresses and ":" in addresses[0] else (v4, v6)
+    candidates = [ip for pair in zip_longest(*families) for ip in pair if ip is not None][:8]
     last = None
     deadline = time.monotonic() + timeout
-    for address in addresses[:8]:
+    for index, address in enumerate(candidates):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
-        stream = socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_STREAM)
-        stream.settimeout(remaining)
+        stream = None
         try:
+            stream = socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_STREAM)
+            # A stalled first address must leave time to try the other approved peers.
+            stream.settimeout(remaining / (len(candidates) - index))
             # Numeric address: no second DNS resolution occurs at connection.
             stream.connect((address, port))
             actual = ipaddress.ip_address(stream.getpeername()[0])
             if actual != ipaddress.ip_address(address):
                 raise ProxyPolicyError("Connected peer did not match the approved address")
+            stream.settimeout(timeout)
             return stream
         except (OSError, ProxyPolicyError) as exc:
             last = exc
-            stream.close()
+            if stream is not None:
+                stream.close()
     raise ProxyPolicyError("Public destination could not be connected") from last
 
 
