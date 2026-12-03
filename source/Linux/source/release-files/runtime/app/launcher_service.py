@@ -43,6 +43,7 @@ def startup():
     worker = None
     try:
         paired = service.authority.pair(owner, owner, "Appa desktop", "search")
+        service.native_browser_session_id = paired["session"]["session_id"]
         service.browser_proxy = BrowserProxy()
         proxy = service.browser_proxy.info()
         worker = threading.Thread(target=service.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)

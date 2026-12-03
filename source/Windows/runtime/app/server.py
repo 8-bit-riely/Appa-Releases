@@ -1452,12 +1452,26 @@ class Handler(BaseHTTPRequestHandler):
                     reply["hashes"] = snapshot.text
                 self.respond(200, reply)
                 return
+            if path == "/api/live-web-local-protection":
+                if (not self.local_peer() or principal.session_id != getattr(self.server, "native_browser_session_id", None)):
+                    raise APIError(403, "Only the local Appa desktop session can change Live Web protection", "forbidden")
+                if set(data) != {"enabled"} or type(data["enabled"]) is not bool:
+                    raise APIError(400, "Choose a valid Live Web protection setting", "invalid_request")
+                setting = self.server.browser_proxy.local_protection
+                if data["enabled"]:
+                    setting.set()
+                else:
+                    setting.clear()
+                self.respond(200, {"enabled": data["enabled"]})
+                return
             if path == "/api/site-verdict":
                 if (not self.local_peer() or set(data) != {"host"} or
                         not isinstance(data["host"], str) or len(data["host"]) > 254):
                     raise APIError(400, "Use a public hostname", "invalid_request")
                 from engine.appa.threat_dns import verdict_record
-                self.respond(200, verdict_record(data["host"]))
+                native = principal.session_id == getattr(self.server, "native_browser_session_id", None)
+                self.respond(200, verdict_record(data["host"],
+                             local_protection=native and self.server.browser_proxy.local_protection.is_set()))
                 return
             if path in ("/api/session/logout", "/api/grants", "/api/grants/revoke", "/api/sessions/revoke"):
                 self.server.rate_check(scope)

@@ -73,6 +73,11 @@ AD_HOSTS = _read_hosts((_DIR / "adaway-hosts.txt").read_bytes())
 _peers = (_SEED_COMMIT_TIME, _read_peers((_DIR / "threat-ips.txt").read_bytes()))
 
 
+def active_peer_rules() -> bool:
+    stamp, addresses = _peers
+    return bool(addresses) and _fresh(stamp)
+
+
 def is_ad(host: str) -> bool:
     return host.lower().rstrip(".") in AD_HOSTS
 

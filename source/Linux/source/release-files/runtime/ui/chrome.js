@@ -18,6 +18,7 @@ let currentURL = '';
 let editing = false;
 let composing = false;
 let submitted = null;
+let protectionAction = null;
 
 function send(action, url, tab = currentTab) {
   window.appaNavigation.send({action, tab, url});
@@ -336,6 +337,19 @@ byId('more-new').addEventListener('click', () => send('new-tab'));
 for (const id of ['research', 'back', 'forward', 'reload', 'star', 'bookmarks']) {
   byId('more-' + id).addEventListener('click', () => byId(id).click());
 }
+// The controller issues a single-use address for the current tab and state.
+// Keep it in toolbar memory. It never becomes a link, address draft or bookmark.
+function requestProtection(event, enable) {
+  if (!event.isTrusted || !protectionAction || protectionAction.enable !== enable ||
+      protectionAction.tab !== currentTab || currentMode !== 'web') return;
+  if (enable ? byId('resolver-recovery').hidden : byId('commands').hidden) return;
+  const {url, tab} = protectionAction;
+  protectionAction = null;
+  event.currentTarget.disabled = true;
+  send('go', url, tab);
+}
+byId('use-local-protection').addEventListener('click', event => requestProtection(event, true));
+byId('require-online-protection').addEventListener('click', event => requestProtection(event, false));
 tools.addEventListener('click', () => send(byId('commands').hidden ? 'tools' : 'dismiss-tools'));
 byId('close-tools').addEventListener('click', () => {
   send('dismiss-tools');
@@ -408,10 +422,27 @@ window.addEventListener('appa-state', event => {
   document.body.classList.toggle('on-web', onWeb);
   renderTabs(state.tabs, switched);
   byId('protection').hidden = !block;
-  byId('blocked-title').textContent = block && ['unknown','unavailable','unclassified'].includes(block.verdict)
+  byId('blocked-title').textContent = block && ['unknown','unavailable','unclassified','resolver-offline','resolver-tls','resolver-invalid'].includes(block.verdict)
     ? 'Site could not be opened' : 'Site blocked';
   byId('blocked-host').textContent = block ? block.host : '';
   byId('blocked-reason').textContent = block ? block.reason : '';
+  const local = onWeb && state.localProtection === true;
+  const offer = state.protectionAction;
+  protectionAction = null;
+  if (onWeb && Number.isSafeInteger(currentTab) && currentTab > 0 && offer &&
+      typeof offer.url === 'string' && /^appa-settings:live-web\/[A-Za-z0-9_-]{1,256}$/.test(offer.url) &&
+      ((offer.enable === true && !local && block && block.verdict === 'resolver-offline') ||
+       (offer.enable === false && local && state.tools === true))) {
+    protectionAction = {url:offer.url, enable:offer.enable, tab:currentTab};
+  }
+  const canEnable = protectionAction?.enable === true;
+  const canRestore = protectionAction?.enable === false;
+  byId('resolver-recovery').hidden = !canEnable;
+  byId('use-local-protection').disabled = !canEnable;
+  byId('require-online-protection').hidden = !canRestore;
+  byId('require-online-protection').disabled = !canRestore;
+  byId('local-protection-status').hidden = !local;
+  tools.title = local ? 'Browser tools · Local fallback enabled' : 'Browser tools';
   label(expand, state.expanded ? 'Restore window' : 'Expand Live Web',
         state.expanded ? 'Restore window (Esc or F11)' : 'Expand Live Web (F11)');
   star.hidden = bookmarks.hidden = expand.hidden = tools.hidden = byId('new-tab').hidden = !onWeb;

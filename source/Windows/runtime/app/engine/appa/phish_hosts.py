@@ -54,6 +54,11 @@ def _key(host):
     return sha256(host.encode("ascii")).digest()
 
 
+def active_rules():
+    stamp, hashes = _active
+    return bool(hashes) and _fresh(stamp)
+
+
 def is_listed(host):
     stamp, hashes = _active
     if not _fresh(stamp):

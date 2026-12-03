@@ -130,6 +130,9 @@ kbd { margin-left: 10px; color: #c0ccd7; font: 12px "Segoe UI", system-ui, sans-
 #protection { max-width: 36rem; margin: 9vh auto; padding: 20px; }
 #protection h1 { font-size: 1.6rem; }
 #blocked-host { font-weight: 600; overflow-wrap: anywhere; }
+#resolver-recovery { margin-block-start: 1.5rem; }
+#resolver-recovery button { min-height: 36px; border-color: var(--accent); }
+#local-protection-status { white-space: nowrap; color: #ffdc9f; }
 @media (max-width: 900px) {
   kbd { display: none; }
   #navigation { padding-inline: 4px; gap: 2px; }

@@ -1,7 +1,9 @@
 """Domain-only threat checks using Cloudflare's malware-only DNS over HTTPS resolver."""
 from collections import OrderedDict
 from concurrent.futures import Future, TimeoutError
+import errno
 import http.client
+import socket
 import ipaddress
 import json
 import os
@@ -182,7 +184,9 @@ def _wire(name, qtype):
         conn.request("GET", f"/dns-query?name={name}&type={qtype}",
                      headers={"Accept": "application/dns-json"})
         res = conn.getresponse()
-        if res.status != 200 or res.getheader("Content-Type", "").partition(";")[0].strip() != "application/dns-json":
+        if res.status in (429, 502, 503, 504):
+            raise ResolverOutage("Protective DNS provider is temporarily unavailable")
+        if res.status != 200 or res.getheader("Content-Type", "").partition(";")[0].strip().lower() != "application/dns-json":
             raise ValueError("Invalid DNS response")
         data = res.read(MAX_BODY + 1)
         if len(data) > MAX_BODY:
@@ -321,14 +325,39 @@ def desktop_public_addresses(host):
     return tuple(addresses)
 
 
-def _lookup(name):
+class ResolverOutage(OSError):
+    pass
+
+
+def is_transport_outage(exc):
+    # Certificate/protocol failures, malformed HTTP, proxy authentication errors
+    # and error responses other than the explicit temporary statuses stay denied.
+    if isinstance(exc, (ssl.SSLError, http.client.HTTPException)):
+        return False
+    if isinstance(exc, (ResolverOutage, socket.gaierror, TimeoutError, ConnectionError)):
+        return True
+    return isinstance(exc, OSError) and exc.errno in {
+        errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ETIMEDOUT,
+        10050, 10051, 10060, 10065
+    }
+
+
+def _lookup(name, *, desktop=False):
     try:
         result, ttl = _answer(name, 1, _wire(name, "A"))
         if result == "no_data":
             result, ttl = _answer(name, 28, _wire(name, "AAAA"))
+        if desktop and result == "unavailable":
+            return "resolver-invalid", 3
         return ("unknown", 10) if result == "no_data" else (result, ttl)
-    except (ValueError, TypeError, RecursionError, OSError, http.client.HTTPException):
-        return "unavailable", 3
+    except (ValueError, TypeError, RecursionError, OSError, http.client.HTTPException) as exc:
+        if not desktop:
+            return "unavailable", 3
+        if isinstance(exc, ssl.SSLError):
+            return "resolver-tls", 3
+        if is_transport_outage(exc):
+            return "resolver-offline", 3
+        return "resolver-invalid", 3
 
 
 def verdict(value):
@@ -356,7 +385,7 @@ def verdict(value):
         except TimeoutError:
             return "unavailable"
     try:
-        result, ttl = _lookup(name)
+        result, ttl = _lookup(name, desktop=_desktop_proxy_enabled)
     except Exception:
         # Always release waiters, including on an unexpected provider format.
         result, ttl = "unavailable", 3
@@ -370,9 +399,26 @@ def verdict(value):
     return result
 
 
-def require_unlisted(host, error_type):
+def _desktop_verdict(host, local_protection):
     result = verdict(host)
-    if result != "unlisted":
+    if result != "resolver-offline" or not local_protection:
+        return result
+    # Recheck the active local generations for each offline decision. The Chromium
+    # controller checks the full URL, and CONNECT separately validates numeric peers.
+    from . import net_lists, path_threats
+    if (path_threats.current() is None or not phish_hosts.active_rules()
+            or not net_lists.active_peer_rules()):
+        return "path-unavailable"
+    if phish_hosts.is_listed(host):
+        return "phish-host"
+    if is_ad(host):
+        return "ad"
+    return "local-only"
+
+
+def require_unlisted(host, error_type, *, desktop_local=False):
+    result = _desktop_verdict(host, desktop_local)
+    if result != "unlisted" and not (desktop_local and result == "local-only"):
         message = {
             "phish-host": phish_hosts.MESSAGE,
             "listed": "Site blocked by the phishing or malware domain service.",
@@ -381,12 +427,18 @@ def require_unlisted(host, error_type):
             "unknown": "The protective resolver did not find this domain.",
             "unclassified": "This destination has no checkable public domain name.",
             "unavailable": "Website protection is temporarily unavailable.",
+            "resolver-offline": "Website protection is temporarily unavailable.",
+            "resolver-tls": "The secure connection to the site protection service could not be verified.",
+            "resolver-invalid": "The site protection service did not provide a usable DNS response.",
+            "path-unavailable": "Appa could not refresh local site protection.",
         }[result]
         raise error_type(message)
 
 
-def verdict_record(value):
-    result = verdict(value)
+def verdict_record(value, *, local_protection=False):
+    result = _desktop_verdict(value, local_protection)
+    if result in ("local-only", "path-unavailable"):
+        return {"verdict": result, "max_age": 0}
     name = domain(value)
     if result == "ad" and name and is_ad(name):
         return {"verdict": result, "max_age": 180}

@@ -135,7 +135,8 @@ def _is_blocked_ip(address: str, scope_id: int = 0) -> bool:
     )
 
 def resolve_public_host(host: str, port: int, *,
-                        temporary_dns_fallback: Callable[[str], tuple[str, ...]] | None = None) -> list[str]:
+                        temporary_dns_fallback: Callable[[str], tuple[str, ...]] | None = None,
+                        desktop_local: bool = False) -> list[str]:
     """Resolve and validate peers. Only the desktop CONNECT proxy provides a fallback."""
 
     if phish_hosts.is_listed(host):
@@ -152,7 +153,15 @@ def resolve_public_host(host: str, port: int, *,
 
     used_fallback = False
     try:
-        records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        if desktop_local:
+            # The system resolver can report a canonical alias. Apply local site
+            # rules to that name as well as the visible hostname and every peer.
+            records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, flags=socket.AI_CANONNAME)
+            for _, _, _, canonical, _ in records:
+                if canonical and (phish_hosts.is_listed(canonical) or is_ad(canonical)):
+                    raise BanappPolicyError("Appa blocked the destination's DNS alias.")
+        else:
+            records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
         if temporary_dns_fallback is None or exc.errno != socket.EAI_AGAIN:
             raise BanappPolicyError(f"DNS lookup failed: {exc}") from exc
@@ -194,7 +203,10 @@ def resolve_public_host(host: str, port: int, *,
         raise BanappPolicyError("Appa blocked the destination network address.")
     if not addresses:
         raise BanappPolicyError("DNS lookup returned no usable addresses")
-    require_unlisted(host, BanappPolicyError)
+    if desktop_local:
+        require_unlisted(host, BanappPolicyError, desktop_local=True)
+    else:
+        require_unlisted(host, BanappPolicyError)
     return sorted(addresses, key=lambda item: (":" in item, item))
 
 def _validate_host(host: str, port: int) -> None:

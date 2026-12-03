@@ -12,6 +12,7 @@ import re
 import stat
 import subprocess
 import sys
+import secrets
 import threading
 import time
 from urllib.parse import urlsplit
@@ -150,6 +151,7 @@ class Browser:
             self.events.put({"type":"exit"})
 
     def init_tabs(self):
+        self.protection_link = None
         self.worker = Tab(0)  # Shared workers have no visible page or navigation.
         self.tabs = {1: Tab(1)}
         self.next_tab = 2
@@ -213,10 +215,42 @@ class Browser:
         tab = self.active
         return self.expanded and not tab.file_url and tab.status in ("", "Loading…")
 
+    def protection_action(self):
+        tab = self.active
+        enabled = self.guard.local_protection
+        can_enable = not enabled and tab.blocked and tab.blocked.get("verdict") == "resolver-offline"
+        if self.view != "web" or not (can_enable or (enabled and self.tools)):
+            self.protection_link = None
+            return None
+        # This address is issued only to the trusted toolbar and for one tab
+        # intent. It is never placed in a page URL, history or network request.
+        scope = (tab.id, tab.intent, not enabled)
+        if self.protection_link is None or self.protection_link[0] != scope:
+            self.protection_link = (scope, "appa-settings:live-web/" + secrets.token_urlsafe(24))
+        return {"url": self.protection_link[1], "enable": not enabled}
+
+    def activate_protection_link(self, url, tab_id):
+        tab = self.active
+        action = self.protection_action()
+        if not action or type(tab_id) is not int or tab_id != tab.id or url != action["url"]:
+            return
+        self.protection_link = None
+        enabled = action["enable"]
+        if not self.guard.set_local_protection(enabled):
+            tab.status = "Appa could not confirm the protection setting. Online checks are required."
+            self.update()
+            return
+        self.tools = False
+        if enabled:
+            self.navigate(tab.blocked_url)
+        else:
+            self.update()
+
     def state(self):
         tab = self.active
         return dict(tab=tab.id, tabs=[item.summary() for item in self.tabs.values()],
                     canReopen=bool(self.closed_urls), bookmarkRevision=self.bookmark_revision,
+                    localProtection=self.guard.local_protection, protectionAction=self.protection_action(),
                     tools=self.tools, finding=tab.finding,
                     findStatus=tab.find_status, findQuery=tab.find_query, zoom=tab.zoom,
                     url="" if tab.blocked else tab.url, status=tab.status, blocked=tab.blocked,
@@ -301,7 +335,7 @@ class Browser:
     def verdict(self, tab, event):
         tag = event["tag"]
         current = event["intent"] == tab.intent
-        allowed = event["verdict"] == "unlisted"
+        allowed = event["verdict"] == "unlisted" or (event["verdict"] == "local-only" and self.guard.local_protection)
         url = event["url"]
         if tag == "request":
             allowed = allowed and current and (not tab.blocked or tab.recovering)
@@ -364,7 +398,10 @@ class Browser:
         elif a in ("web", "address-focus"):
             self.select(tab, focus=True)
         elif a == "go":
-            self.navigate(url)
+            if isinstance(url, str) and url.startswith("appa-settings:"):
+                self.activate_protection_link(url, target)
+            else:
+                self.navigate(url)
         elif self.view != "web":
             return
         elif a in ("bookmarks", "dismiss-bookmarks", "tools", "dismiss-tools"):

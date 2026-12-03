@@ -19,13 +19,16 @@ MESSAGES = {
     "listed": "The phishing and malware protection service blocked this domain.",
     "url-listed": "This exact address was reported as a verified phishing page.",
     "path-unavailable": "Appa could not refresh phishing protection. Try again later.",
-    "unavailable": "The site protection service could not be reached. Try again later.",
+    "resolver-tls": "Appa could not verify the secure connection to its online domain check.",
+    "resolver-invalid": "The online domain check returned a response Appa could not verify.",
+    "resolver-offline": "Appa could not reach its online domain check.",
+    "unavailable": "Appa could not verify the site's protection status.",
     "unknown": "The site address could not be resolved.",
     "unclassified": "Site protection needs a public domain name to check this address.",
 }
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z", re.ASCII)
 AGES = {"phish-host": 0, "ad": 180, "listed": 60, "ip-listed": 60, "unlisted": 180, "unknown": 10,
-        "unclassified": 30, "unavailable": 3}
+        "unclassified": 30, "unavailable": 3, "resolver-offline": 3, "resolver-tls": 3, "resolver-invalid": 3, "local-only": 0, "path-unavailable": 0}
 
 
 def parse_address(url, socket=False):
@@ -83,6 +86,8 @@ class WebGuard:
         self.path_lock = threading.Lock()
         self.host_lock = threading.Lock()
         self.hosts = {}
+        self.local_protection = False
+        self.protection_revision = 0
 
     def local(self, route, data, limit, timeout):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)
@@ -97,6 +102,17 @@ class WebGuard:
             return None
         finally:
             connection.close()
+
+    def set_local_protection(self, enabled):
+        reply = self.local("/api/live-web-local-protection", {"enabled": enabled}, 256, 3)
+        accepted = isinstance(reply, dict) and reply.get("enabled") is enabled
+        with self.host_lock:
+            # A lost response may leave the service and controller temporarily out
+            # of sync. The controller always requires online checks in that case.
+            self.local_protection = enabled and accepted
+            self.protection_revision += 1
+            self.hosts.clear()
+        return accepted
 
     def fresh(self):
         return self.snapshot is not None and 0 <= time.time() - self.snapshot.version < MAX_AGE
@@ -146,6 +162,7 @@ class WebGuard:
             if verdict != "unlisted":
                 return verdict
         with self.host_lock:
+            revision = self.protection_revision
             hit = self.hosts.get(host)
             if hit and time.monotonic() < hit[1]:
                 return hit[0]
@@ -157,6 +174,10 @@ class WebGuard:
         if type(age) is not int or not 0 <= age <= AGES[verdict]:
             return "unavailable"
         with self.host_lock:
+            if revision != self.protection_revision or (verdict == "local-only" and not self.local_protection):
+                return "unavailable"
+            if not age:
+                return verdict
             if len(self.hosts)>=1024:
                 self.hosts.pop(next(iter(self.hosts)))
             self.hosts[host] = verdict, time.monotonic()+age

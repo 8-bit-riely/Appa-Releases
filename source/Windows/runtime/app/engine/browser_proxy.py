@@ -60,8 +60,9 @@ def connect_target(value: str) -> tuple[str, int]:
     return host.lower().rstrip("."), int(raw_port)
 
 
-def public_addresses(host: str, port: int) -> list[str]:
-    addresses = resolve_public_host(host, port, temporary_dns_fallback=threat_dns.desktop_public_addresses)
+def public_addresses(host: str, port: int, *, desktop_local=False) -> list[str]:
+    addresses = resolve_public_host(host, port, temporary_dns_fallback=threat_dns.desktop_public_addresses,
+                                    desktop_local=desktop_local)
     for address in addresses:
         ip = ipaddress.ip_address(address)
         if not ip.is_global or ip.is_multicast:
@@ -80,8 +81,8 @@ def public_addresses(host: str, port: int) -> list[str]:
     return addresses
 
 
-def dial_public(host: str, port: int, *, timeout: float = 8.0):
-    addresses = public_addresses(host, port)
+def dial_public(host: str, port: int, *, timeout: float = 8.0, desktop_local=False):
+    addresses = public_addresses(host, port, desktop_local=True) if desktop_local else public_addresses(host, port)
     # A long DNS answer must not fill every slot with one address family.
     v4 = [address for address in addresses if ":" not in address]
     v6 = [address for address in addresses if ":" in address]
@@ -182,7 +183,10 @@ class _Handler(socketserver.BaseRequestHandler):
             client.settimeout(8)
             data, ((host, port), end) = self.server.prefaces.pop(client)
             remainder = data[end:]
-            remote = dial_public(host, port)
+            if owner.local_protection.is_set():
+                remote = dial_public(host, port, desktop_local=True)
+            else:
+                remote = dial_public(host, port)
             owner.track(remote)
             client.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
             committed = True
@@ -221,6 +225,7 @@ class _Handler(socketserver.BaseRequestHandler):
 class BrowserProxy:
     def __init__(self):
         self.stopped = threading.Event()
+        self.local_protection = threading.Event()
         self.username = "appa"
         self.password = secrets.token_urlsafe(32)
         self.authorization = "Basic " + base64.b64encode((self.username + ":" + self.password).encode("ascii")).decode("ascii")
