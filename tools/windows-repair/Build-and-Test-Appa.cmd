@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 title Build and test Appa for Windows
-set "APPA_SOURCE_COMMIT=15ce4022147dd2c622fcd3d9075ac42d82f715c0"
+set "APPA_SOURCE_COMMIT=0cd7806c76f996c265871eaf34026eb8a2106f47"
 set "APPA_BUILD_INPUT=%TEMP%\Appa-build-source-%RANDOM%-%RANDOM%"
 set "APPA_CHECKOUT=%APPA_BUILD_INPUT%\Appa-Releases-%APPA_SOURCE_COMMIT%"
 if exist "%APPA_BUILD_INPUT%" goto failed
@@ -16,7 +16,7 @@ if errorlevel 1 goto failed
 echo Checking the source and starting the native Windows test...
 powershell.exe -NoProfile -Command ^
   "$ErrorActionPreference='Stop'; $root=$env:APPA_CHECKOUT;" ^
-  "$pins=@{'tools/windows-repair/Invoke-AppaWindowsRepair.ps1'='69ed2d7e3ce142e8223046229e46e052dd0c792335d23a8940157404800b625e'; 'tools/windows-repair/check_windows_package.py'='e6cda19a60d695c530970a66446012ec5136b7f4b07e7cc8b2ca72c62352707b'; 'tools/windows-repair/Test-Appa.ps1'='4e95928df631017f6fe9024520cef20fc41911d9b0068c66f54284e05be75c83'; 'source/Windows/build/rebuild_live_web.py'='cc8f3d24e0754d5e2a0f94df5a65f90a68af843e8f72a0066a191fb8ffadf963'};" ^
+  "$pins=@{'tools/windows-repair/Invoke-AppaWindowsRepair.ps1'='69ed2d7e3ce142e8223046229e46e052dd0c792335d23a8940157404800b625e'; 'tools/windows-repair/check_windows_package.py'='e6cda19a60d695c530970a66446012ec5136b7f4b07e7cc8b2ca72c62352707b'; 'tools/windows-repair/Test-Appa.ps1'='4e95928df631017f6fe9024520cef20fc41911d9b0068c66f54284e05be75c83'; 'source/Windows/build/rebuild_live_web.py'='62d22318022a7707c45cc43a6e2a11812d76f8a7a6df90b5b6beb8c57a4b285e'};" ^
   "foreach($p in $pins.Keys){if((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root $p)).Hash -ne $pins[$p]){throw ('Unexpected source bytes: '+$p)}};" ^
   "$desktop=[Environment]::GetFolderPath('DesktopDirectory'); $work=Join-Path $desktop ('Appa-Windows-Test-'+[Guid]::NewGuid().ToString('N').Substring(0,8));" ^
   "$options=@{WorkDir=$work}; $original=Join-Path $desktop 'Appa Alpha 1.zip'; if(Test-Path -LiteralPath $original -PathType Leaf){$options.OriginalZip=$original};" ^
