@@ -1,16 +1,17 @@
 {
-  "source_commit": "63207f60a97338bdd37e67b37f3c3fa98da2055e",
+  "source_commit": "f23ae39e75e047f3fb4e4266cbb5b7a7b7f61b64",
   "input_archive_sha256": "4675ebfef8665d4566f5920a6486fb3296bb5c071dc105871ffc337908a3dd93",
   "base_inventory_sha256": "d26dd2cf98796589809196d26970ec662ce7fe16ff5bfe7c2abb511276bf1e23",
   "baseline_launcher_sha256": "9bc2f2583dd602e435ff41f7952b5340799ee5526aa683324126438c74269da8",
-  "runtime_sha256": "207af687640d636e1e44e6de6aca6702a84a08162581d64b8bc569744b1328f9",
+  "runtime_sha256": "7ba53b1c7ed49c9ba24730df792c2fa7d0bf96d414f29f6501d63f20aa432d3c",
   "replacements": {
     "desktop_policy.py": "7f244f45b7717ba1aaa6d72e5f350c7c2f56a127b805b405cd82bf56f88ec88e",
     "engine/appa/net_lists.py": "0a64d109c577806696ade8a8a2304edd9130ad6210c59d2a2a8cf0560b166a2a",
     "engine/appa/network.py": "497c21071605a5e499e9b30dba93c78c89ea3f24f53ab829f983eb2df15c4798",
+    "engine/appa/path_threats.py": "dab348ebe36904034d8a98debfa03c8acb651fbc0f7a1e09588c48425a669b12",
     "engine/appa/public.py": "99b66bd32963ced5abfbc7b7c884cb0c08cb07975b111603836dcccfb35d97e5",
-    "engine/appa/threat_dns.py": "5246fa7bcbc2cbf415c74fd6d00f509e71b75f129205aeaa77907aa040e4c7a4",
-    "engine/browser_proxy.py": "ac0b383356236699f5316962d6ca3042bbb6ccd0aa2bfac18f789252fbb9a498",
+    "engine/appa/threat_dns.py": "b7d7e24aa334a41a90b7a71acfbdf5bb2cc7a8a700888b2f9820e7c603aa1856",
+    "engine/browser_proxy.py": "ef07539b3c84ec1f637da7d13c3ca0cfa68efd4dd929a5a3ebaaa21b9cafe66e",
     "launcher_service.py": "05711221eb01dedfac0b8e86b972c0b62cc2ef12ddc106adef1e2bfef54da604"
   },
   "compiler_inputs": {

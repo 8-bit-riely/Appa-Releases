@@ -4,19 +4,23 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import platform
 import shutil
 import stat
 import struct
 import sys
 import subprocess
+import tarfile
 import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 PROJECT = Path(__file__).resolve().parents[1]
-INPUTS_SHA256 = "4cef6239e30c301d6de0bde3f3eaa26566afa1240de9826320c6974c3bea16df"
+INPUTS_SHA256 = "9820ce402929bd1366f9c3e3763b1fdae51f5f6d94f9fd42db9fe24b93ba216e"
 VERSION = "0.5.0-alpha.1+chromium.2"
 FILE_VERSION = "0.5.0.4"
 ARCHIVE_NAME = "Appa-Alpha-1-Live-Web-Repair-Windows-x64.zip"
+LLVM_ARCHIVE_ROOT = "llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64"
+LLVM_ARCHIVE_SHA256 = "a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b"
 
 
 def check(valid, message):
@@ -143,11 +147,42 @@ def prepare_header(work, rows, inventory_hash):
     return generated
 
 
-def compile_launcher(compiler, generated, app, runtime_hash):
+def compile_msvc(compiler, generated, app):
     interpreter = Path(os.environ["SystemRoot"]) / "System32/cmd.exe"
     env = dict(os.environ, APPA_GENERATED=str(generated), APPA_CANDIDATE=str(app))
     subprocess.run(r'cmd.exe /d /v:off /c .\compile.cmd "%APPA_GENERATED%" "%APPA_CANDIDATE%"',
                    executable=str(interpreter), cwd=compiler / "build", env=env, check=True)
+
+
+def compile_llvm(archive, compiler, generated, app):
+    """Build with the upstream LLVM-MinGW UCRT release, using its complete SDK."""
+    with archive.open("rb") as stream:
+        check(hashlib.file_digest(stream, "sha256").hexdigest() == LLVM_ARCHIVE_SHA256,
+              "Incorrect LLVM-MinGW toolchain archive")
+        stream.seek(0)
+        with tarfile.open(fileobj=stream, mode="r|xz") as release:
+            # The exact upstream archive is pinned above, including its internal SDK links.
+            release.extractall(compiler.parent, filter="data")
+    tool = compiler.parent / LLVM_ARCHIVE_ROOT / "bin"
+    launcher = compiler / "launcher"
+    res = generated / "launcher-res.o"
+    # Give the resource compiler the SDK utilities (clang) from this same, verified release.
+    env = dict(os.environ, PATH=str(tool) + os.pathsep + os.defpath)
+    subprocess.run([tool / "x86_64-w64-mingw32-windres", "--codepage=65001",
+                    "-I", app / "runtime/app/art", "-I", launcher, "-O", "coff",
+                    "-i", "launcher.rc", "-o", res], cwd=launcher, env=env, check=True)
+    subprocess.run([tool / "x86_64-w64-mingw32-clang++", "-std=c++17", "-O2", "-static",
+                    "-fstack-protector-strong", "-mguard=cf", "-fcf-protection=full",
+                    "-DUNICODE", "-D_UNICODE", "-D_WIN32_WINNT=0x0A00",
+                    f"-ffile-prefix-map={compiler.parent}=AppaBuild", "-I", generated,
+                    "-municode", "-mwindows", "-Wl,--dynamicbase,--high-entropy-va,--nxcompat,"
+                    "--enable-reloc-section,--dependent-load-flag=0x800,--Xlink=/cetcompat,"
+                    "--Xlink=/Brepro,-s", "launcher.cpp", "verified_runtime.cpp", res,
+                    "-o", app / "Appa.exe", "-luser32", "-ladvapi32", "-lbcrypt", "-lshell32",
+                    "-lole32", "-luuid"], cwd=launcher, env=env, check=True)
+
+
+def validate_launcher(app, runtime_hash):
     data = (app / "Appa.exe").read_bytes()
     check(data[:2] == b"MZ" and len(data) >= 64, "The compiler did not produce a Windows executable")
     offset = struct.unpack_from("<I", data, 60)[0]
@@ -181,10 +216,14 @@ def create_archive(out, app, rows, launcher_hash):
     return file_digest(archive_path)
 
 
-def run(windows, target):
+def run(windows, target, llvm_archive=None):
     pins, replacements = read_inputs()
+    if llvm_archive is not None:
+        check(target is not None and sys.platform == "linux" and platform.machine() == "x86_64",
+              "--llvm-archive requires a Linux x64 build with --out")
     if target is not None:
-        check(os.name == "nt", "The native release build requires Windows x64 and Visual Studio C++")
+        check(os.name == "nt" or llvm_archive is not None,
+              "Use Windows x64 with Visual Studio C++, or specify --llvm-archive on Linux x64")
         check(not target.exists(), "Choose a fresh output directory")
         target.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(prefix="appa-repair-", dir=target.parent if target else None) as temp:
@@ -201,13 +240,20 @@ def run(windows, target):
         if target is None:
             print(f"Verified {len(rows)} runtime files and launcher compiler inputs. Runtime SHA-256 {runtime_hash}")
             return
-        launcher_hash = compile_launcher(compiler, generated, app, runtime_hash)
+        if llvm_archive is None:
+            compile_msvc(compiler, generated, app)
+        else:
+            compile_llvm(llvm_archive, compiler, generated, app)
+        launcher_hash = validate_launcher(app, runtime_hash)
         archive_hash = create_archive(out, app, rows, launcher_hash)
         (out / "runtime-inventory.json").write_bytes(inventory)
         receipt = dict(build=VERSION, file_version=FILE_VERSION, chromium="158.0.8127.108",
                        files=len(rows), runtime_sha256=runtime_hash, launcher_sha256=launcher_hash,
                        archive_sha256=archive_hash, input_archive_sha256=pins["input_archive_sha256"],
-                       source_commit=pins["source_commit"], publisher_signature="unsigned")
+                       source_commit=pins["source_commit"], publisher_signature="unsigned",
+                       compiler="LLVM-MinGW 20261202 UCRT" if llvm_archive else "MSVC x64")
+        if llvm_archive:
+            receipt["toolchain_archive_sha256"] = LLVM_ARCHIVE_SHA256
         (out / "build.json").write_bytes((json.dumps(receipt, indent=2) + "\n").encode("ascii"))
         (out / "SHA256SUMS.txt").write_bytes(f"{archive_hash}  {ARCHIVE_NAME}\n".encode("ascii"))
         out.rename(target)
@@ -217,6 +263,8 @@ def run(windows, target):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("windows", type=Path, help="Original unsigned Alpha 1 Windows ZIP")
+    parser.add_argument("--llvm-archive", type=Path,
+                        help=f"Build on Linux x64 with upstream {LLVM_ARCHIVE_ROOT}.tar.xz")
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--check", action="store_true", help="Verify the entire staged runtime without compiling")
     action.add_argument("--out", type=Path, help="New directory for the Windows executable, ZIP and receipt")
@@ -224,6 +272,7 @@ if __name__ == "__main__":
     if sys.version_info < (3, 12):
         parser.error("Python 3.12 or newer is required")
     try:
-        run(args.windows.resolve(strict=True), args.out.resolve() if args.out else None)
+        run(args.windows.resolve(strict=True), args.out.resolve() if args.out else None,
+            args.llvm_archive.resolve(strict=True) if args.llvm_archive else None)
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, "Appa Windows repair: " + str(error) + "\n")
