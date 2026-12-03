@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import platform
+import re
 import shutil
 import stat
 import struct
@@ -15,9 +16,9 @@ import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 PROJECT = Path(__file__).resolve().parents[1]
-INPUTS_SHA256 = "d76b905c32b2593b44d28a4fe3008918c2788c254b8a7bbc1e053f334b718791"
-VERSION = "0.5.0-alpha.1+chromium.3"
-FILE_VERSION = "0.5.0.5"
+INPUTS_SHA256 = "9202cad614e46b58ebddb1dbaa7efc41cf4f3505c883462b92d814ada9ae0cb1"
+VERSION = "0.5.0-alpha.1+chromium.4"
+FILE_VERSION = "0.5.0.6"
 ARCHIVE_NAME = "Appa-Alpha-1-Live-Web-Repair-Windows-x64.zip"
 LLVM_ARCHIVE_ROOT = "llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64"
 LLVM_ARCHIVE_SHA256 = "a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b"
@@ -57,6 +58,11 @@ def read_inputs():
     replacements = {}
     for name, expected in pins["replacements"].items():
         replacements["app/" + name] = locked_text(layouts[0] / name, expected)
+    for name, expected in pins["additions"].items():
+        check(re.fullmatch(r"(?:[a-z_][a-z0-9_]*/)*[a-z_][a-z0-9_]*\.py", name) is not None,
+              "Invalid added Python module path: " + name)
+        check("app/" + name not in replacements, "Source listed as both added and replaced: " + name)
+        replacements["app/" + name] = locked_text(layouts[0] / name, expected)
     ui_root = PROJECT / "ui" if layouts[0] == PROJECT / "service" else PROJECT / "runtime/ui"
     for name, expected in pins["ui_replacements"].items():
         replacements["ui/" + name] = locked_text(ui_root / name, expected)
@@ -86,6 +92,7 @@ def stage_compiler(work, pins):
 def stage_runtime(windows, app, pins, replacements):
     original_rows = []
     replaced = set()
+    additions = {"app/" + name for name in pins["additions"]}
     files = set()
     with windows.open("rb") as stream:
         check(hashlib.file_digest(stream, "sha256").hexdigest() == pins["input_archive_sha256"],
@@ -111,7 +118,7 @@ def stage_runtime(windows, app, pins, replacements):
                         original.update(chunk)
                         output.write(chunk)
                 original_rows.append(dict(path=rel, size=target.stat().st_size, sha256=original.hexdigest()))
-                if rel in replacements:
+                if rel in replacements and rel not in additions:
                     check(original.hexdigest() != digest(replacements[rel]), "Unchanged replacement: " + rel)
                     target.write_bytes(replacements[rel])
                     replaced.add(rel)
@@ -120,7 +127,16 @@ def stage_runtime(windows, app, pins, replacements):
             guide = archive.read("Appa/START-HERE.txt")
     check(len(original_rows) == 343 and digest(rows_bytes(original_rows)) == pins["base_inventory_sha256"],
           "The original runtime does not match the handoff's complete inventory")
-    check(replaced == replacements.keys(), "The archive is missing a reviewed replacement")
+    check(replaced == replacements.keys() - additions, "The archive is missing a reviewed replacement")
+    # Additions may only introduce pinned modules into existing runtime directories.
+    # Check for names that Windows would treat as an existing file before writing.
+    occupied = {row["path"].casefold() for row in original_rows}
+    for rel in sorted(additions):
+        target = app / "runtime" / rel
+        check(rel.casefold() not in occupied and target.parent.is_dir(), "Invalid runtime addition: " + rel)
+        occupied.add(rel.casefold())
+        with target.open("xb") as new_file:
+            new_file.write(replacements[rel])
     for old, new in ((b"0.5.0-alpha.1+chromium.1", VERSION.encode()), (b"0.5.0.3", FILE_VERSION.encode())):
         check(guide.count(old) == 1, "Unexpected baseline guide version")
         guide = guide.replace(old, new)
@@ -131,6 +147,11 @@ def stage_runtime(windows, app, pins, replacements):
                           b"and Appa's local threat lists. Live domain filtering is unavailable during the outage. "
                           b"The website must still pass HTTPS certificate validation. To switch back, open "
                           b"the browser tools and choose Require online protection.")
+    old = b"Appa checks website hostnames with Cloudflare's malware and phishing DNS resolver over HTTPS."
+    check(guide.count(old) == 1, "Unexpected baseline resolver description")
+    guide = guide.replace(old, old + b" If the domain check encounters a TLS error, Appa can retry "
+                          b"that same HTTPS service using Windows certificate validation. If Windows "
+                          b"also rejects the connection, Appa displays the reason when Windows provides one.")
     (app / "START-HERE.txt").write_bytes(guide)
 
 

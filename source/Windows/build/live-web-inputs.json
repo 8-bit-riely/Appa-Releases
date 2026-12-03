@@ -1,19 +1,19 @@
 {
-  "source_commit": "5ae464f0b48cd0ff83e3211a690532637afd0233",
+  "source_commit": "91631531a8a16989612709b85eccf70b4b2b7ef7",
   "input_archive_sha256": "4675ebfef8665d4566f5920a6486fb3296bb5c071dc105871ffc337908a3dd93",
   "base_inventory_sha256": "d26dd2cf98796589809196d26970ec662ce7fe16ff5bfe7c2abb511276bf1e23",
   "baseline_launcher_sha256": "9bc2f2583dd602e435ff41f7952b5340799ee5526aa683324126438c74269da8",
-  "runtime_sha256": "6eb34d31e918027e5fb33ee6c02c50f842cdd2cdca5e1a9b1caed6feddd82a3e",
+  "runtime_sha256": "bd348f46c3879fd1851f564d7d6356d703ca28411de36ea116f2b844bb63c59a",
   "replacements": {
     "desktop_browser.py": "95f96f6ea4baa3f99d121c47fcfabb39897d36480a6f7f7a8dcfec79f69faa2f",
-    "desktop_policy.py": "32204e0088b2aff5e71102a4f147daff64f378581419e1787f2a14aebb88fb17",
-    "engine/__init__.py": "c7da53d264bf02c61d8c91576e2d9f17d297e935a760750d901fe40d1826eb8d",
+    "desktop_policy.py": "363bdfd69923e2e97ff2ea927d00199253c51c62f782955dbee8c86b3daeab32",
+    "engine/__init__.py": "bb3bff3938eb9959ed187859fda70a37d71ce3b635ba3d7a443cf6d1794d547c",
     "engine/appa/net_lists.py": "d873477fcda2475ef6776be306ca863691f29b76dfb41b5b8511bea097717be9",
     "engine/appa/network.py": "ff89760ccdb738aafdc88a24703d32622985cb7b57b2a863d6c4aa2adabb013f",
     "engine/appa/path_threats.py": "dab348ebe36904034d8a98debfa03c8acb651fbc0f7a1e09588c48425a669b12",
     "engine/appa/phish_hosts.py": "a43a051178f7f8f74de37a375bc61a209a99f57e372fb71adbe267c98d89d1eb",
     "engine/appa/public.py": "99b66bd32963ced5abfbc7b7c884cb0c08cb07975b111603836dcccfb35d97e5",
-    "engine/appa/threat_dns.py": "3c43cc643926cc1d0027c8bf100a38e70ba9c93ecf648039e9d1a0fdc21edafc",
+    "engine/appa/threat_dns.py": "11db0f33fa679d9a1c54073837f6cc702c13117bc58ab6cacc9bbf1c8aaeecde",
     "engine/browser_proxy.py": "170046d5b04e8dae889ca54447203e9cf1a1d6a959bb297c15d930b324d6064d",
     "launcher_service.py": "451dd2a71c6ce7f12cb8c3792d23af6ee7b0cb08ed68255bb1ec28e24caaa35a",
     "server.py": "1f77ed4c0835b315a789d653f2eb36746f195b4566da2dee331e029d787e6358"
@@ -30,7 +30,10 @@
   "ui_replacements": {
     "chrome.css": "77324a1436ee672d8dd1a603dca12ece54f2def1ca424b2cc361adca4570a5c9",
     "chrome.html": "458ac9f36a8737b8723046e7619d16e0a185062431af796f3ddfe9966297c31e",
-    "chrome.js": "70e74d251c530cbebd2230a88dbf89546afeda3e4490ed9202c500754e435d05",
-    "web/index.html": "33e974ba4b4e883289a143d47cc5fa99a437bd7281cd959eee5447443ce69dfc"
+    "chrome.js": "8636ac8406796f7d013b42a866ff7cf2d4d42bc30bf078014954cd0f8ca6b0fb",
+    "web/index.html": "3fbecbb01aac9381dc10d3b47c561d620107242f5c19ded26534b758333c4772"
+  },
+  "additions": {
+    "engine/appa/win_resolver.py": "5a331fb89fa4295839bae8c7bcfff886410dba957abebadca5db3eeff7a33962"
   }
 }
