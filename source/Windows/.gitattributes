@@ -1,0 +1,5 @@
+# The Windows launcher build verifies these release inputs byte for byte.
+/runtime/app/** -text
+/launcher/** -text
+/build/compile.cmd -text
+/build/live-web-inputs.json -text

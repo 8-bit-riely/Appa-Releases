@@ -4,6 +4,7 @@ from concurrent.futures import Future, TimeoutError
 import http.client
 import ipaddress
 import json
+import os
 import re
 import ssl
 import threading
@@ -32,6 +33,8 @@ _cache = OrderedDict()
 _pending = {}
 _direct_retry_at = 0.0
 _desktop_proxy_enabled = False
+_process_proxy = None
+_process_bypass = ""
 
 
 def domain(value):
@@ -52,19 +55,67 @@ def domain(value):
     return None
 
 
+def _resolver_excluded(value):
+    if len(value) > 4096 or not value.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise ValueError("Invalid resolver proxy exclusions")
+    for item in value.lower().split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if item == "*":
+            return True
+        # Numeric entries match literal destinations. The resolver always has
+        # a fixed DNS name, and checking an exclusion must not make a DNS query.
+        try:
+            ipaddress.ip_network(item, strict=False)
+            if "%" in item:
+                raise ValueError("Scoped proxy exclusion")
+            continue
+        except ValueError:
+            pass
+        if item.startswith("["):
+            host = urlsplit("http://" + item)
+            if (not re.fullmatch(r"\[[0-9a-f:.]+\](?::\d{1,5})?", item, re.ASCII)
+                    or host.port == 0):
+                raise ValueError("Invalid resolver proxy exclusion")
+            ipaddress.IPv6Address(host.hostname)
+            continue
+        if item.startswith("*."):
+            item = item[2:]
+        else:
+            item = item.removeprefix(".")
+        suffix, colon, port = item.partition(":")
+        suffix = suffix.removesuffix(".")
+        if (len(suffix) > 253 or not all(_labels.fullmatch(label) for label in suffix.split("."))
+                or (colon and (not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535))):
+            raise ValueError("Invalid resolver proxy exclusion")
+        if (not colon or int(port) == 443) and (PROVIDER == suffix or PROVIDER.endswith("." + suffix)):
+            return True
+    return False
+
+
 def _proxy_connection(context):
     # Only this fixed, authenticated TLS origin can be reached through the proxy.
     # No proxy credentials or fallback to a weaker TLS configuration are used.
     try:
-        url = getproxies().get("https")
-        if not url or proxy_bypass(PROVIDER):
+        if _resolver_excluded(_process_bypass) or proxy_bypass(PROVIDER):
+            return None
+        url = _process_proxy if _process_proxy is not None else getproxies().get("https")
+        if (not isinstance(url, str) or len(url) > 4096 or
+                not re.fullmatch(r"http://(?:\[[a-f0-9:.]+\]|[a-z0-9.-]+)(?::[0-9]{1,5})?/?",
+                                 url, re.ASCII | re.IGNORECASE)):
             return None
         route = urlsplit(url)
-        if (route.scheme != "http" or not route.hostname or route.username is not None
-                or route.password is not None or route.path not in ("", "/")
-                or route.query or route.fragment or route.port == 0):
+        host = route.hostname
+        if not host or route.port == 0:
             return None
-        connection = http.client.HTTPSConnection(route.hostname, route.port or 80,
+        if ":" in host:
+            ipaddress.IPv6Address(host)
+        elif len(host) > 253 or not all(_labels.fullmatch(label) for label in host.removesuffix(".").split(".")):
+            return None
+        elif host.removesuffix(".").split(".")[-1].isdigit():
+            ipaddress.IPv4Address(host.removesuffix("."))
+        connection = http.client.HTTPSConnection(host, route.port or 80,
                                                 timeout=PROXY_TIMEOUT, context=context)
         connection.set_tunnel(PROVIDER, 443, headers={"Host": PROVIDER + ":443"})
         return connection
@@ -74,7 +125,9 @@ def _proxy_connection(context):
 
 def enable_desktop_proxy_fallback():
     """Enable the resolver-only fallback in the desktop launcher service."""
-    global _desktop_proxy_enabled
+    global _desktop_proxy_enabled, _process_proxy, _process_bypass
+    _process_proxy = os.environ.pop("APPA_RESOLVER_PROXY", None)
+    _process_bypass = os.environ.pop("APPA_RESOLVER_BYPASS", "")
     _desktop_proxy_enabled = True
 
 
