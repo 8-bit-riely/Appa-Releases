@@ -1,0 +1,38 @@
+Appa network protection data
+
+AdAway default blocklist by Kicelo, Dominik Schuermann and contributors
+Source https://github.com/AdAway/adaway.github.io
+License https://creativecommons.org/licenses/by/3.0/
+Upstream revision 7b5368f03b35ec74e3984a8958494c6b88aa256b
+File SHA-256 8c925c37a5eaa5e1c582c76e12301797861addee5ad0fa0e6e46c9dd0136fe55
+The original hosts file is included. Appa extracts the 6,540 exact public ad and analytics hostnames. Lookup is local. Ads served from an unlisted host or a publisher's own domain can remain visible.
+
+ShadowWhisperer Threats IP addresses
+Source https://github.com/ShadowWhisperer/IPs
+License https://github.com/ShadowWhisperer/IPs/blob/master/LICENSE
+Seed revision b47faab62b6642d4fc6a5c9cb720eaa858719ef3
+Seed file SHA-256 747607de32058fbcc5f59e49a812dc614496407378c5733e83520ea132c4e67c
+The upstream IP-DATA-LICENSE.txt is included. The release seed contains 18,800 IPv4 addresses associated with threat activity. The checker also accepts IPv6 entries. IP classifications can be incomplete or wrong and can change when addresses are reassigned.
+
+Appa checks destinations locally. The service periodically fetches the public Threats list from GitHub over HTTPS. The two fixed GitHub origins receive the client's network IP and a request for the dataset. Appa checks the commit age and data format and shares the accepted addresses with Reader. A personal session saves a checksummed copy and restores it before the first connection on restart. A temporary session uses its own temporary state. If refresh fails, the last valid list remains usable for up to seven days after its upstream revision time. Appa then drops the old IP classifications because addresses can be reassigned.
+
+PhishTank verified phishing addresses
+Source https://phishtank.org/developer_info.php
+Terms https://phishtank.org/terms.php
+Appa converts verified online HTTPS reports into local address hashes and periodically retrieves fresh reports. The public dataset requests to GitHub and PhishTank omit visited domains, page addresses and browsing history.
+
+PhishDestroy Primary Content
+Source https://phishdestroy.io/dataset
+Repository https://github.com/phishdestroy/destroylist
+Dataset license CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
+Report revision 1b294e7dd3ea7baa9258527dbb61aae480b3b2b8, December 3, 2026 at 00:49:47 UTC
+Input tree 6c11ca8e28e30c3362d9705f413ba6df6793f193
+dns/content_active.txt SHA-256 113a3ea9b5efa887459d78f09e7c511a765675502fd644d0588c0271a2ef955d
+allow/allowlist.json SHA-256 d412e2aca74ee995457a9d255be64c5920a00980700f7bfc4e60a3992bf70ed9
+Bundled phishing-hosts.bin SHA-256 43a7aea64cb4958ce49ca1d69e951c7b5c6cc1e1c5ec3090513b634927970ed7
+
+Appa stores hashes of 56,125 exact hostnames from the provider's content-checked phishing and scam reports. Every path on a listed hostname can be affected. Appa also checks aliases in the security resolver's answer. A listed host does not extend its classification to parent, child or neighboring hosts.
+
+Appa reads reports and provider exclusions from the same GitHub revision. An ordinary exclusion covers the exact hostname. A leading-dot exclusion covers its suffix at a domain boundary. The SHARED set in phish_hosts.py also reserves common multi-publisher origins, including shared form, document, file and link services, for more specific checks. These exceptions affect only the PhishDestroy layer. Appa still applies exact URL reports and the existing DNS, IP and advertising rules.
+
+Appa checks for newer records about every six hours during use and retries failed refreshes after an hour. It restores the last valid local generation on startup. Records expire 72 hours after the upstream report file changed. If the provider becomes unavailable, the supplemental check lapses and other protections continue. GitHub receives requests for public files and history. Host matching runs locally.

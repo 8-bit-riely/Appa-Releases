@@ -1,0 +1,12 @@
+Appa Alpha 1 for Android
+Riely Dionne and the JIMNET team
+
+Open Appa-Alpha-1-Android.apk on an Android 9 or newer device with an up-to-date Chromium-based Android System WebView. It is a standalone app. It does not require a Linux or Windows service.
+
+Start in Explore and search Wikipedia articles or published research abstracts. Open Source choices to select 1–12 sources or include and exclude topics. In Web, words search Appa and HTTPS addresses open a site. The site origin is shown below the bar.
+
+This locally signed preview is suitable for testing. It uses a separate Android app ID (dev.jimnet.appa) and does not migrate an older library. Website downloads and site permission grants are unavailable. There is no app updater. New APKs must be installed manually. Keep the OS and its WebView provider updated.
+
+For install instructions, privacy, protection differences and build details, read source/README.md.
+APK SHA-256 0678a37d98c11ff2c25a1ab291e553d8d2546db7c523171589a85fda280db6b9
+Certificate SHA-256 903f020461962f8cde50f549d4e5c7a3878caec8581d4e10d16817817c907e8f

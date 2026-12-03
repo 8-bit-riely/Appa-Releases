@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.jimnet.appa" android:versionCode="50002" android:versionName="0.5.0-alpha.1+explore.1">
+ <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <application android:label="Appa Alpha 1" android:icon="@drawable/appa" android:allowBackup="false" android:fullBackupContent="@xml/backup" android:dataExtractionRules="@xml/extraction" android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network" android:debuggable="false" android:theme="@android:style/Theme.Material.NoActionBar" android:allowNativeHeapPointerTagging="true">
+ <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="true"/>
+ <activity android:name=".AppaActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout">
+ <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+ </activity>
+ </application>
+</manifest>

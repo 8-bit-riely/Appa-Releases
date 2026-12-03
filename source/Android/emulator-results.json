@@ -1,0 +1,36 @@
+{
+  "apkSHA256": "0678a37d98c11ff2c25a1ab291e553d8d2546db7c523171589a85fda280db6b9",
+  "package": "dev.jimnet.appa",
+  "androidAPI": "35",
+  "webView": "Current WebView package (name, version): (com.android.webview, 124.0.6367.219)",
+  "environment": "AppaTest AOSP x86_64 headless emulator, new app data, no user devices",
+  "checks": [
+    "Live Web withheld the ad-host robots.txt test",
+    "A harmless HTTPS page opened after the block",
+    "Set 12 sources, include and exclude in native Explore",
+    "Selection count persisted after restart",
+    "12 selected and source excerpts returned by public Wikipedia search",
+    "Saved a linked excerpt from Explore",
+    "Reset restored three sources",
+    "Returned from a blocked second tab to the loaded clean first tab",
+    "Crossref search retained candidates and selected zero for unmatched local rule",
+    "Reset selected three research papers, each with a retrieved publisher abstract",
+    "On-device details reported the WebView provider and list dates",
+    "Submitting ordinary words from the Web bar opened real native Explore results",
+    "Compared two saved excerpts with source addresses",
+    "Saved two passages through the Android system picker and verified the actual UTF-8 file"
+  ],
+  "selection": "24 results · 12 of 12 selected",
+  "unmatchedRule": "24 results · 0 of 12 selected",
+  "exportBytes": 1450,
+  "exportSHA256": "0f8563300bc4ae3ed0432691af1ccbda4bcc8a47aa8a530d746556abc80ac5a2",
+  "method": "Signed APK installed after local Defender clearance. Live search used Wikipedia and Crossref. No end user devices or profiles were involved.",
+  "retries": "The export test retried with the native uppercase button label. The saved file was verified via literal-path adb pull after an initial readback path quoting issue.",
+  "feedObservation": "On-device details indicated usable page, host, IP and ad records. Host and IP refreshes were delayed while their retained generations were still valid.",
+  "limits": [
+    "One emulator. No ARM phone, store review, older device or production-provider matrix was tested.",
+    "WebView 124 in the test image is obsolete and useful for this functional check only. Appa on Android depends on the installed WebView receiving security updates.",
+    "The ad check was a known public robots.txt page. This is not a malware or phishing detection benchmark.",
+    "No proof of network-wide or encrypted transport parity with desktop. No Defender downloads or desktop browser sandbox claim for Android."
+  ]
+}

@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "To cite Appa Alpha 1, use the authors, version, release date, and release URL below."
+type: software
+title: "Appa Alpha 1"
+authors:
+  - family-names: Dionne
+    given-names: Riely
+  - name: "JIMNET team"
+version: "0.5.0-alpha.1"
+date-released: 2026-12-03
+url: "https://github.com/8-bit-riely/Appa-Releases/releases/tag/v0.5.0-alpha.1"
+abstract: "An independent research browser for choosing sources, tracing excerpts, and saving and comparing passages in a local library."

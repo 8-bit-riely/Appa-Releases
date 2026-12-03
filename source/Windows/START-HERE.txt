@@ -1,0 +1,58 @@
+Appa Alpha 1 for Windows x64
+Riely Dionne and the JIMNET team
+
+Build 0.5.0-alpha.1+chromium.1 uses Windows file version 0.5.0.3.
+
+Extract the ZIP and open Appa.exe. Keep the runtime folder beside it. Use Research for your library and reading. Use Live Web to visit public HTTPS sites. The toolbar, Research and Live Web all use the included Chromium engine. Appa does not install a browser updater, service or scheduled task.
+
+Choosing sources in Explore
+
+In Explore, choose Answer and open Source choices. Set how many pages Appa should select, from 1 to 12. Three is the default. For example, search for solar eclipses, choose six sources, include "totality, solar corona" and exclude "astrology". Enter the terms without quotation marks. Match any accepts either subject. Match all requires both. Apply remembers your choices locally. Reset restores the defaults.
+
+In Answer mode, a new search uses your choices automatically. On existing results, review the checkboxes and ask for an answer from the selected sources. You can change the picks by hand. Appa matches words and phrases in titles, snippets and site names. It keeps other results visible. Try related terms or change your main search if too few match. Different pages may share a publisher.
+
+Using Live Web
+
+The address bar opens public HTTPS addresses in the included Chromium engine. Search words go to Appa Explore using its current source and mode. Public Explore searches can contact external catalogues. To search only saved items, use Research > Saved or the bookmarks panel.
+
+Press Ctrl+T to open a tab, Ctrl+Tab to switch, Ctrl+W to close and Ctrl+Shift+T to revisit a recently closed address in this session. Reopening an address cannot restore unsent forms. Tabs share the same website sign-ins. Ctrl+F finds text on the page.
+
+Select the expand icon or press F11 for full screen. Press Esc to restore the window.
+
+Select the star to save the current page to Research. Open Bookmarks and choose a saved HTTPS link to return to it in Live Web. In a temporary session, bookmarks last only for that session.
+
+Coming from an older build? For a backup that it can read, choose Export library in Research settings before saving your first passage. The builds share local data. Keeping the old application folder alone will not preserve the old library.
+
+Select text on a page, right-click and choose Save passage. In Research, open Saved to find your excerpt, add a note or compare two passages. The source address and capture time help you retrace your reading. A page may change after you save it.
+
+Website protection
+
+Appa checks website hostnames with Cloudflare's malware and phishing DNS resolver over HTTPS. Cloudflare receives the hostname and the network's public IP. Paths, queries, passwords and downloads stay out of these requests. Appa's adult-content filter is off.
+
+Appa compares HTTPS addresses on your computer with verified phishing records from PhishTank. A report for a whole page covers all its anchors. A report for one route after # applies to that route alone. Appa periodically downloads the public list without sending your visited addresses to PhishTank. New and unreported pages can still load. If the latest usable list reaches 72 hours old, Appa pauses new checked page loads until a refresh succeeds. Live domain checks also require the resolver to be reachable.
+
+Appa also checks exact hostnames and DNS aliases against PhishDestroy's Primary Content list. Appa retrieves it from GitHub about every six hours. Reports expire after 72 hours. A listed host can contain an innocent page. For several widely shared services, Appa relies on more specific checks instead of blocking the entire service from this list.
+
+The bundled AdAway list blocks 6,540 advertising and analytics hosts. Ads on a publisher's own site or an unlisted service can still appear. Appa also checks connection addresses against the ShadowWhisperer Threats IP list. It retrieves this public data from GitHub. A personal session remembers the last usable list across restarts. Appa drops classifications older than seven days because IP ownership can change. A shared IP block can affect a legitimate site. These filters apply inside Appa.
+
+Downloads
+
+For common program and script types, the existing Save As title identifies the file type. If a program has a misleading document name, Appa suggests a neutral .download ending. Check the original source before opening any program. A successful scan cannot guarantee a file is harmless.
+
+Use the normal Save As dialog. Appa scans website downloads with Microsoft Defender in a private staging area. It publishes the checked file with its Windows Internet zone marker only after Defender clears it. A detection, timeout or unavailable Defender service withholds the file. Defender uses your Windows cloud-protection and sample-submission preferences. This version supports a new filename on the same local drive as the Appa profile, up to 128 MiB.
+
+Saved browsing, temporary sessions and the release
+
+Personal data lives under %LOCALAPPDATA%\Appa Chromium. A temporary session is available with Appa.exe --temporary. Files you explicitly save or export remain in the destination you choose. A forced shutdown can leave temporary files. Exported research can include readable URLs and text. Moving to the native Chromium site profile can require signing into websites again.
+
+This release uses Chromium 158.0.8127.108. Appa refreshes threat data automatically. Future Chromium security patches require a new application build. The runtime contains third-party licenses and data attributions. The launcher verifies its runtime when opened.
+
+Replacing Appa manually
+
+Check the project's official GitHub Releases page for replacement builds. Appa does not check for application updates. If a Chromium security fix is outstanding, use a maintained browser until a patched build is available.
+
+Export your library, close Appa and extract the replacement ZIP into a new folder. Compare its ZIP SHA-256 with the release record from a trusted source. Stop if they differ. Matching hashes identify the same file. They cannot independently verify the publisher. Open the new Appa.exe, check Saved and point any shortcuts at the new copy. Keep your backup private.
+
+
+UNSIGNED PREVIEW
+This copy of Appa.exe has no publisher signature.

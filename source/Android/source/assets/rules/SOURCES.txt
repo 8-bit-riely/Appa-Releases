@@ -1,0 +1,23 @@
+Appa Android list credits
+
+AdAway default hosts by Kicelo, Dominik Schuermann and contributors.
+https://github.com/AdAway/adaway.github.io
+CC BY 3.0 https://creativecommons.org/licenses/by/3.0/
+Revision 7b5368f03b35ec74e3984a8958494c6b88aa256b. Original included.
+Appa extracts exact hostnames and stores SHA-256 keys for matching.
+
+PhishTank verified online records https://phishtank.org/developer_info.php
+Terms https://phishtank.org/terms.php
+Appa stores hashes of normalized HTTPS addresses, including specific fragments.
+
+PhishDestroy Primary Content https://github.com/phishdestroy/destroylist
+CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+Appa applies provider exclusions and shared-service exceptions, then hashes names.
+
+ShadowWhisperer Threats https://github.com/ShadowWhisperer/IPs
+See IP-DATA-LICENSE.txt. Appa hashes packed network addresses.
+This layer applies to resolved addresses Appa can check before requests.
+WebView does not expose its final network peer to this app.
+
+Binary snapshots include source timestamps, except the fixed advertising list.
+The Android app refreshes data only. Engine and app updates are separate.

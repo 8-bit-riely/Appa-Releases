@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Appa Search",
+  "short_name": "Appa",
+  "description": "A lightweight, source-first search companion.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#17191c",
+  "theme_color": "#17191c",
+  "lang": "en",
+  "icons": [
+    {"src": "/icons/appa-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/appa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

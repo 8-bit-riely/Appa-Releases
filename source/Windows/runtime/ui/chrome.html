@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Appa Alpha 1</title>
+<link rel="stylesheet" href="chrome.css"><script defer src="navigation.js"></script><script defer src="chrome.js"></script></head>
+<body>
+<nav id="tabs" aria-label="Live Web tabs" hidden>
+<button type="button" id="tabs-left" aria-label="Scroll tabs left" hidden>‹</button>
+<div id="tab-list" role="tablist" aria-label="Open pages"></div>
+<button type="button" id="tabs-right" aria-label="Scroll tabs right" hidden>›</button>
+</nav>
+<form id="navigation" novalidate>
+<button type="button" id="research" aria-pressed="true">Research</button>
+<button type="button" id="web" aria-pressed="false">Live Web</button>
+<button id="back" class="tool" type="button" title="Back" aria-label="Back" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+<button id="forward" class="tool" type="button" title="Forward" aria-label="Forward" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+<button id="reload" class="tool" type="button" title="Reload" aria-label="Reload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6m6 0a8 8 0 1 0-.7 6"/></svg></button>
+<span class="current-site"><bdi id="active-host" dir="ltr" hidden></bdi></span>
+<div class="location">
+<span class="appa-scope" title="Search with Appa Explore">Appa</span>
+<input id="address" dir="ltr" aria-label="Website address" aria-describedby="address-note" title="Address or search (Ctrl+L)" placeholder="Search Appa or enter an HTTPS address" autocomplete="off" spellcheck="false" autocapitalize="off" aria-keyshortcuts="Control+L">
+<span id="address-note" hidden></span>
+<span id="draft" aria-hidden="true" title="Unsubmitted draft. Press Esc in the address field to discard it." hidden>Draft</span>
+<button type="submit" id="go" aria-label="Go">Go</button>
+</div>
+<button type="button" id="star" class="tool" aria-label="Save bookmark" title="Save bookmark" disabled hidden>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3-4.6-4.5 6.3-.9Z"/></svg></button>
+<button type="button" id="bookmarks" class="tool" aria-label="Bookmarks" title="Bookmarks" aria-controls="saved-links" aria-expanded="false" hidden>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M9 4v16M13 6l6 14"/></svg></button>
+<button type="button" id="new-tab" class="tool" aria-label="New tab" title="New tab (Ctrl+T)" aria-keyshortcuts="Control+T" hidden>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+<button type="button" id="tools" class="tool" aria-label="Browser tools" title="Browser tools" aria-controls="commands" aria-expanded="false" hidden>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<button type="button" id="expand" class="tool" aria-label="Expand Live Web" title="Expand Live Web (F11)" aria-keyshortcuts="F11" hidden>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path class="out" d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/><path class="in" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/></svg></button>
+</form><div class="context"><span id="context">Research workspace</span><span class="site"><bdi dir="ltr" id="site-origin" hidden></bdi></span><span id="status" role="status"></span><button id="copy-file" type="button" hidden>Copy file URL</button></div>
+<section id="commands" aria-label="Browser tools" hidden>
+<div class="command-row">
+<button id="find" type="button" title="Find in page (Ctrl+F)" aria-keyshortcuts="Control+F">Find in page<kbd aria-hidden="true">Ctrl F</kbd></button>
+<div class="zoom" role="group" aria-label="Page zoom">
+<button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (Ctrl+−)">−</button>
+<button id="zoom-reset" type="button" aria-label="Reset zoom" title="Reset zoom (Ctrl+0)">100%</button>
+<button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (Ctrl++)">+</button>
+</div>
+<button id="reopen-tab" type="button" title="Reopen closed tab (Ctrl+Shift+T)" aria-keyshortcuts="Control+Shift+T">Reopen closed tab<kbd aria-hidden="true">Ctrl Shift T</kbd></button>
+<button id="close-tab" type="button" title="Close tab (Ctrl+W)" aria-keyshortcuts="Control+W">Close tab<kbd aria-hidden="true">Ctrl W</kbd></button>
+<button id="close-tools" type="button" aria-label="Close tools" title="Close tools">×</button>
+</div>
+<div class="command-row">
+<button id="more-research" type="button">Research</button>
+<button id="more-new" type="button">New tab</button>
+<button id="more-back" type="button">Back</button>
+<button id="more-forward" type="button">Forward</button>
+<button id="more-reload" type="button">Reload</button>
+<button id="more-star" type="button">Save bookmark</button>
+<button id="more-bookmarks" type="button">Bookmarks</button>
+<span class="passage-hint">Select text and right-click to save a passage in Research.</span>
+</div>
+</section>
+<section id="find-bar" role="search" aria-label="Find on this page" hidden>
+<input id="find-text" type="text" aria-label="Find text" maxlength="500" placeholder="Find on this page" autocomplete="off" spellcheck="false">
+<span id="find-status" role="status"></span>
+<button id="find-previous" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)">↑</button>
+<button id="find-next" type="button" aria-label="Next match" title="Next match (Enter)">↓</button>
+<button id="stop-find" type="button" aria-label="Close find" title="Close find (Esc)">×</button>
+</section>
+<section id="saved-links" aria-label="Bookmarks" hidden>
+<header><input id="filter" type="search" aria-label="Search bookmarks" placeholder="Search bookmarks" maxlength="300" autocomplete="off" spellcheck="false">
+<button type="button" id="show-saved">Open in Research</button>
+<button type="button" id="previous" hidden>Previous</button><button type="button" id="next" hidden>Next</button>
+<button type="button" id="close-links" aria-label="Close bookmarks" title="Close bookmarks">×</button></header>
+<div id="bookmark-error" role="status"></div>
+<div id="links"></div></section>
+<main id="protection" role="alert" hidden><h1 id="blocked-title">Site blocked</h1><p><bdi id="blocked-host" dir="ltr"></bdi></p><p id="blocked-reason"></p></main>
+</body></html>
