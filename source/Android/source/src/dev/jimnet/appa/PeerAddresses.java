@@ -1,5 +1,6 @@
 package dev.jimnet.appa;
 
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Arrays;
@@ -28,7 +29,11 @@ final class PeerAddresses {
             !(x==192&&y==0&&(z==0||z==2))&&!(x==198&&(y==18||y==19||y==51&&z==100))&&
             !(x==203&&y==0&&z==113);
         InetAddress embedded = translatedIPv4(bytes);
-        if (embedded != null) return publicAddress(embedded);
+        if (embedded != null) {
+            Inet6Address outer = (Inet6Address) a;
+            return outer.getScopeId() == 0 && outer.getScopedInterface() == null
+                    && publicAddress(embedded);
+        }
         return bytes.length==16&&(x&224)==32&&!(x==32&&y==1&&z==13&&(bytes[3]&255)==184);
     }
     static boolean allowsAddress(InetAddress ip, Rules peers, long now) {

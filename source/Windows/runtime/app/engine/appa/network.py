@@ -111,11 +111,11 @@ def _title_for_url(url: str) -> str:
     clean = clean.split("/", 1)[0]
     return clean or "Appa"
 
-def _is_blocked_ip(address: str) -> bool:
+def _is_blocked_ip(address: str, scope_id: int = 0) -> bool:
     ip = ipaddress.ip_address(address.strip("[]"))
     translated = nat64_ipv4(ip)
     if translated is not None:
-        return ip.scope_id is not None or _is_blocked_ip(str(translated))
+        return scope_id != 0 or ip.scope_id is not None or _is_blocked_ip(str(translated))
     if not ip.is_global:
         return True
     if isinstance(ip, ipaddress.IPv6Address):
@@ -161,9 +161,11 @@ def resolve_public_host(host: str, port: int) -> list[str]:
     rejected_peer = False
     has_translated_peer = False
     for record in records:
-        address = record[4][0]
+        sockaddr = record[4]
+        address = sockaddr[0]
+        scope_id = sockaddr[3] if len(sockaddr) > 3 else 0
         try:
-            if _is_blocked_ip(address):
+            if _is_blocked_ip(address, scope_id):
                 raise BanappPolicyError("blocked private/local network address")
             peer = ipaddress.ip_address(address)
             has_translated_peer = has_translated_peer or nat64_ipv4(peer) is not None

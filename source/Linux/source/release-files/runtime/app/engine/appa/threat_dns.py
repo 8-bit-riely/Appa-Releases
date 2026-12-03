@@ -7,6 +7,8 @@ import json
 import re
 import ssl
 import threading
+from urllib.parse import urlsplit
+from urllib.request import getproxies, proxy_bypass
 from .net_lists import is_ad, is_threat_ip, nat64_ipv4
 from . import phish_hosts
 import time
@@ -17,12 +19,17 @@ MAX_BODY = 48 * 1024
 MAX_CACHE = 1024
 MAX_PENDING = 32
 TIMEOUT = 2.5
+PROXY_TIMEOUT = 6.0
+LOOKUP_WAIT = TIMEOUT + 2 * PROXY_TIMEOUT + 2
+DIRECT_RETRY = 30.0
 _labels = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.ASCII)
 _internal = ("localhost", "local", "internal", "intranet", "corp", "home", "lan",
              "test", "invalid", "example", "onion", "arpa")
 _mutex = threading.Lock()
 _cache = OrderedDict()
 _pending = {}
+_direct_retry_at = 0.0
+_desktop_proxy_enabled = False
 
 
 def domain(value):
@@ -43,10 +50,71 @@ def domain(value):
     return None
 
 
+def _proxy_connection(context):
+    # Only this fixed, authenticated TLS origin can be reached through the proxy.
+    # No proxy credentials or fallback to a weaker TLS configuration are used.
+    try:
+        url = getproxies().get("https")
+        if not url or proxy_bypass(PROVIDER):
+            return None
+        route = urlsplit(url)
+        if (route.scheme != "http" or not route.hostname or route.username is not None
+                or route.password is not None or route.path not in ("", "/")
+                or route.query or route.fragment or route.port == 0):
+            return None
+        connection = http.client.HTTPSConnection(route.hostname, route.port or 80,
+                                                timeout=PROXY_TIMEOUT, context=context)
+        connection.set_tunnel(PROVIDER, 443, headers={"Host": PROVIDER + ":443"})
+        return connection
+    except (OSError, ValueError):
+        return None
+
+
+def enable_desktop_proxy_fallback():
+    """Enable the resolver-only fallback in the desktop launcher service."""
+    global _desktop_proxy_enabled
+    _desktop_proxy_enabled = True
+
+
+def _resolver_connection():
+    global _direct_retry_at
+    context = ssl.create_default_context()
+    if not _desktop_proxy_enabled:
+        # Guarded Reader workers and standalone callers keep their direct route.
+        return http.client.HTTPSConnection(PROVIDER, timeout=TIMEOUT, context=context)
+    with _mutex:
+        recent_failure = time.monotonic() < _direct_retry_at
+    if recent_failure:
+        proxy = _proxy_connection(context)
+        if proxy is not None:
+            return proxy
+    direct = http.client.HTTPSConnection(PROVIDER, timeout=TIMEOUT, context=context)
+    try:
+        direct.connect()
+    except ssl.SSLError:
+        direct.close()
+        raise
+    except OSError:
+        direct.close()
+        proxy = _proxy_connection(context)
+        if proxy is None:
+            raise
+        try:
+            proxy.connect()
+        except (OSError, http.client.HTTPException):
+            proxy.close()
+            raise
+        # One verified CONNECT/TLS session establishes this fixed route. Probe
+        # direct again shortly. Other site checks can avoid its earlier timeout.
+        with _mutex:
+            _direct_retry_at = time.monotonic() + DIRECT_RETRY
+        return proxy
+    return direct
+
+
 def _wire(name, qtype):
-    # A constant HTTPS origin and validated DNS labels. HTTP proxy settings,
-    # redirects, cookies, the page path, and referrer never enter the query.
-    conn = http.client.HTTPSConnection(PROVIDER, timeout=TIMEOUT, context=ssl.create_default_context())
+    # No redirects, cookies, visit paths, or referrers enter this fixed-origin request.
+    conn = _resolver_connection()
     try:
         conn.request("GET", f"/dns-query?name={name}&type={qtype}",
                      headers={"Accept": "application/dns-json"})
@@ -168,7 +236,7 @@ def verdict(value):
             pending = _pending[name] = Future()
     if not owner:
         try:
-            return pending.result(timeout=TIMEOUT * 2 + 1)
+            return pending.result(timeout=LOOKUP_WAIT if _desktop_proxy_enabled else TIMEOUT * 2 + 1)
         except TimeoutError:
             return "unavailable"
     try:

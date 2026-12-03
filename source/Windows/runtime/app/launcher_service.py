@@ -8,7 +8,7 @@ import threading
 # Isolated Python mode deliberately omits the invoking script directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine.browser_proxy import BrowserProxy
-from engine.appa import path_threats, phish_hosts
+from engine.appa import path_threats, phish_hosts, threat_dns
 from engine.config import Config
 from engine.appa.net_lists import start_peer_refresh
 from server import AppaServer
@@ -36,6 +36,7 @@ def startup():
     config = Config(host="127.0.0.1", port=0, allowed_hosts=("127.0.0.1",),
                     state_dir=str(state), access_token=owner, session_ttl=60 * 60 * 24 * 7)
     service = AppaServer(("127.0.0.1", 0), config, serve_static=False)
+    threat_dns.enable_desktop_proxy_fallback()
     path_threats.configure(state / path_threats.FILE_NAME, writer=True, prefetch=not args["smoke"])
     peer_stop = start_peer_refresh(profile, state)
     host_stop = phish_hosts.start(state)

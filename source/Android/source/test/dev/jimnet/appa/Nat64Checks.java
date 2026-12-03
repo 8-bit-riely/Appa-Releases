@@ -1,5 +1,6 @@
 package dev.jimnet.appa;
 
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.util.Random;
 
@@ -32,6 +33,10 @@ public final class Nat64Checks {
         InetAddress publicV4 = InetAddress.getByName("8.8.8.8");
         InetAddress translated = translated(publicV4);
         expect(PeerAddresses.allowsAddress(translated, clear, NOW), "public translated route");
+        Inet6Address scoped = Inet6Address.getByAddress(null, translated.getAddress(), 3);
+        expect(scoped.getScopeId() == 3, "fixture retains its numeric zone");
+        expect(!PeerAddresses.publicAddress(scoped), "translated route with zone");
+        expect(!PeerAddresses.allowsAddress(scoped, clear, NOW), "scoped peer with clear lists");
         for (String restricted : new String[]{"0.0.0.0", "10.0.0.1", "100.64.0.1",
                 "127.0.0.1", "169.254.1.1", "172.16.0.1", "192.168.1.1", "192.0.2.1",
                 "198.18.0.1", "198.51.100.1", "203.0.113.1", "224.0.0.1", "255.255.255.255"}) {
