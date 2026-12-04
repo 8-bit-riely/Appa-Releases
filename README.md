@@ -10,9 +10,9 @@ Appa lets you choose the pages behind an answer and keep the passages that matte
 
 | Platform | Download | Launch |
 | --- | --- | --- |
-| Windows x64 | [Windows ZIP · 202 MiB][windows] | Extract the whole ZIP. Open `Appa/Appa.exe` with the `runtime` folder beside it. |
-| Linux x86-64 | [Linux and Android ZIP · 378 MiB][combined] | Extract on a Linux filesystem. In an X11 or XWayland desktop session, open a terminal in `Linux` and run `./Appa`. Dependencies are listed in `Linux/README.md`. |
-| Android 9 or newer | [Linux and Android ZIP · 378 MiB][combined] | Extract `Android/Appa-Alpha-1-Android.apk` and open it on your phone. Appa uses the device’s Android System WebView. |
+| Windows x64 | [Windows ZIP · 202 MiB][windows] | Extract the whole ZIP and open `Appa/Appa.exe` with the `runtime` folder beside it. |
+| Fedora 44 x86-64 | [Fedora ZIP · 322 MiB][fedora] | Extract the ZIP. In the extracted folder, run `sudo dnf install ./appa-chromium-0.5.0~alpha.1-2.fc44.x86_64.rpm`. Open **Appa Alpha 1** from Applications or run `appa-chromium`. |
+| Android 9 or newer | [Android ZIP · 3.80 MiB][android] | Extract the ZIP in Files, tap `Appa-Alpha-1-Android.apk`, then tap **Install**. Appa uses Android System WebView. |
 
 <!-- release-downloads:end -->
 
@@ -26,6 +26,10 @@ Appa lets you choose the pages behind an answer and keep the passages that matte
 4. Open **Research → Saved**. Your passage keeps the source address and capture time. Add a note about why you kept it, or save a passage from a second page and compare the two.
 
 Explore can select up to 12 pages. Without a connected answer model, you can still read linked excerpts. Android Explore searches Wikipedia articles and Crossref research records.
+
+## Built-in ad filtering
+
+Appa checks requests against a local AdAway list of 6,540 advertising and analytics hostnames. Ads served from a publisher’s own domain or an unlisted host can still appear. [List provenance and filtering details](source/Windows/runtime/app/engine/appa/NETWORK-DATA.txt)
 
 ## Run the offline example
 
@@ -48,25 +52,26 @@ This returns one result, *Classroom eclipse observations*. On Windows, use `py -
 | Area | Where to start |
 | --- | --- |
 | Windows | [Packaged application code and interface](source/Windows/runtime/) · [Desktop start guide](source/Windows/START-HERE.txt) |
-| Linux | [Native Chromium guest, rebuild guide, and tests](source/Linux/source/BUILD.md) · [Desktop requirements](source/Linux/README.md) |
+| Original portable Linux build | [Native Chromium guest, rebuild guide, and tests](source/Linux/source/BUILD.md) · [Desktop requirements](source/Linux/README.md) |
 | Android | [Java application, build instructions, and WebView behavior](source/Android/source/README.md) |
 | Test evidence | [Platform test notes](source/TEST%20RESULTS.md) · [Android emulator results](source/Android/emulator-results.json) |
 
-The [source inventory](source/README.md) identifies what shipped for each platform. The Windows launcher and native Chromium guest are distributed as binaries in the Windows download.
+The [source inventory](source/README.md) describes the original Alpha 1 source snapshot. The Windows launcher and native Chromium guest are distributed as binaries in the Windows download.
 
 ## What was tested
 
-The combined ZIP includes `TEST RESULTS.md` and `Android/emulator-results.json`. The Linux run used Ubuntu 24.04 under WSL 2 with X11 and exercised startup, search, and shutdown. The Android run recorded 14 checks on an Android 15 x86-64 emulator, including passage comparison and text export. Physical Fedora desktops and Android phones remain outside that recorded test scope.
+The Fedora ZIP includes `TEST RESULTS.md`. Tests covered package installation, X11 and XWayland browsing in Fedora 44 userspace under WSL 2, and graphical startup in a separate Fedora 44 Cloud VM. The standalone Android ZIP contains the APK tested in [14 checks on an Android 15 x86-64 emulator](source/Android/emulator-results.json), including passage comparison and text export. The documented test coverage is for virtual environments.
 
-On a test network that requires a system proxy, desktop Live Web showed “The site protection service could not be reached. Try again later.” when opening example.com and Wikipedia. The phishing snapshot was fresh. The protection service’s DNS-over-HTTPS request did not use the system proxy. This can block ordinary browsing on a network with that requirement.
+The original desktop test record describes a Live Web issue on a network that required a system proxy. The protection service attempted a direct DNS-over-HTTPS connection, which could stop ordinary page loads on that network.
 
-If Live Web cannot open any site, download the [Alpha 1 desktop connection check](https://github.com/8-bit-riely/Appa-Releases/raw/refs/heads/main/tools/Appa-Alpha-1-Live-Web-Check.zip). Extract it outside your Appa folder. On Windows, open `Check-Windows.cmd` and select the folder containing `Appa.exe`. On Linux, run `sh Check-Linux.sh /path/to/Appa`. The check tries Google and YouTube independently through Appa’s protection service and local connection proxy. It reports the HTTP result or the step that stopped. It uses a temporary profile. Rendering and video playback require the native Appa window. [Read the check and its source](tools/live-web-check/README.txt).
+For the Fedora RPM, run `appa-chromium --check` to check the installation. The [desktop connection checker](https://github.com/8-bit-riely/Appa-Releases/raw/refs/heads/main/tools/Appa-Alpha-1-Live-Web-Check.zip) documents the Windows and original portable Linux layouts and checks Google and YouTube from a temporary profile. On Windows, extract the checker outside the Appa folder, run `Check-Windows.cmd`, and select the folder containing `Appa.exe`. [Checker instructions and source](tools/live-web-check/README.txt).
 
-Windows and Linux bundle Chromium and receive browser-engine updates through replacement builds. Both desktop packages are unsigned. Android uses a preview signing identity. Website downloads have limited support on Windows and are unavailable on Linux and Android in Alpha 1.
+Windows and Fedora bundle Chromium and receive browser-engine updates through replacement builds. Both desktop packages are unsigned. Android uses a preview signing identity. Website downloads have limited support on Windows and are unavailable on Fedora and Android in Alpha 1.
 
 [Report an issue with your platform, steps, and observed result][issues] · [Cite this release](CITATION.cff)
 
 [windows]: https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa-Windows-x64-0.5.0.6.zip
-[combined]: https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa.Alpha.1.Linux.and.Android.zip
+[fedora]: https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa.Alpha.1.Fedora.zip
+[android]: https://github.com/8-bit-riely/Appa-Releases/releases/download/v0.5.0-alpha.1/Appa.Alpha.1.Android.zip
 [release]: https://github.com/8-bit-riely/Appa-Releases/releases/tag/v0.5.0-alpha.1
 [issues]: https://github.com/8-bit-riely/Appa-Releases/issues
